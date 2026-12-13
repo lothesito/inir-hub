@@ -102,3 +102,15 @@ Los widgets sin sombra de texto omiten su efecto hasta que lo necesitan.
 
 `test_glass.py` comprueba los radios y los cambios de intensidad.
 `test_blur.py` ejecuta las secciones del widget que eligen el efecto y la sombra, con una lente simulada.
+
+## Movimiento de las islas
+
+El parche `50-glass.patch` también ajusta el dibujo con el vidrio apagado.
+Cuando una isla se mueve, Qt solo consulta los datos de las posiciones ocupadas.
+Las posiciones vacías conservan el valor cero hasta que cambia el número de piezas.
+Las piezas con un solo radio comparten ese valor en las cuatro esquinas.
+El marco elige la misma zona libre sin crear cuatro objetos temporales por intersección.
+
+`test_glass.py` cuenta las lecturas durante el movimiento y comprueba los cambios de tamaño del grupo.
+Si todos los archivos instalados coinciden con el registro, el instalador prueba cada actualización sobre la copia original.
+`test_overlay.py` comprueba que al deshacer el cambio se recuperan los archivos oficiales.
