@@ -16,8 +16,12 @@ Item {
     width: root.screen?.width ?? 0
     height: root.screen?.height ?? 0
     readonly property bool ready: view.ready && root.texture !== null
-    readonly property bool direct: view.glyphTextureReady && IrisStyle.liquidGlass && IrisStyle.glassBlurAmount === 0
-        && Wallpapers.desktopSaturation === 0 && Wallpapers.desktopContrast === 0
+    // A mapped scene already has a filtered texture at the lens resolution. Keep the
+    // resampling pass for plain images, whose filtering can differ even at the same size.
+    readonly property bool direct: IrisStyle.liquidGlass && IrisStyle.glassBlurAmount === 0
+        && IrisStyle.glassSaturation === 0 && Wallpapers.desktopSaturation === 0 && Wallpapers.desktopContrast === 0
+        && (view.glyphTextureReady || (view.needsMap && view.mipmapped
+            && view.decodeSize.width === root.kept.width && view.decodeSize.height === root.kept.height))
     readonly property Item texture: root.direct ? root.clearTexture : frost.item
     // The same picture before the blur: a body materialises by going from this to the blurred one (`frost`).
     readonly property Item clearTexture: view.textureItem

@@ -55,6 +55,8 @@ Ejecuta estos comandos desde esta carpeta. Necesitas `qml6`, el entorno de Qt de
 
 ```bash
 python3 test_gallery.py
+python3 test_idle.py
+python3 test_glass.py
 python3 test_overlay.py
 python3 test_update.py
 ```
@@ -65,10 +67,24 @@ Si cambias los módulos, actualiza también los parches y repite las pruebas ant
 
 ## Ahorro de trabajo en las islas
 
-El parche 40-idle evita mantener capas de animación para indicadores inmóviles. Suspende el visualizador oculto y concentra cada actualización de audio en un solo cálculo. Los paneles cerrados sueltan su capa de vidrio cuando termina el cierre.
+El parche 40-idle evita mantener capas de animación para indicadores inmóviles. Suspende el visualizador oculto y concentra cada actualización de audio en un solo cálculo.
 
-Ejecuta `python3 test_idle.py` para comprobar el reposo, la reactivación, el cambio de estilo y la condición de carga del vidrio. La prueba usa los dos componentes QML reales, con una fuente de audio y una capa de ventana simuladas. El instalador repite la prueba con los archivos de cada actualización antes de aplicarlos.
+Ejecuta `python3 test_idle.py` para comprobar el reposo, la reactivación, el cambio de estilo y la condición de carga de la capa auxiliar. La prueba usa los dos componentes QML reales, con una fuente de audio y una capa de ventana simuladas. El instalador repite la prueba con los archivos de cada actualización antes de aplicarlos.
 
 Las barras, los puntos y el anillo usan las muestras de audio como reloj. Cada muestra actualiza la forma con la curva cúbica de iRiS. Si dejan de llegar cambios, un temporizador termina el movimiento y se detiene. El modo de onda conserva su trazo directo. La pantalla mantiene su frecuencia. En pantallas de alta frecuencia, el visualizador muestra menos posiciones intermedias entre muestras.
 
 La prueba incluye una nota sostenida, el fin del movimiento, la pausa durante una transición y el modo sin animaciones.
+
+## Vidrio de las islas
+
+En esta versión, las islas usan `IrisField`. La condición auxiliar que prueba `test_idle.py` en `IrisMorphSurface` no demuestra un ahorro de vidrio en las islas.
+
+El parche `50-glass.patch` evita recorrer las uniones si la pieza y el marco ya usan el mismo material.
+Prepara los datos de las piezas presentes y limpia los espacios libres al retirar una pieza.
+
+En Liquid sin desenfoque ni ajustes de color, iRiS puede reutilizar la textura que ya preparó al encuadrar el fondo.
+Debe tener la resolución exacta y los niveles de detalle que necesita la lente. Las fotos sin ese paso mantienen el filtro original.
+
+`test_glass.py` comprueba la selección de textura, el color, las uniones y la retirada de piezas.
+Usa los dos archivos QML del parche con un fondo y estilos simulados. No mide la GPU.
+El instalador repite esta prueba antes de aplicar cambios y conserva la copia oficial para restaurarla.

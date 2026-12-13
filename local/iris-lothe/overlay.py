@@ -16,7 +16,8 @@ STATE = HOME / '.local/state/iris-lothe'
 PLUGIN = HOME / '.local/share/inir/plugins/iris'
 LINK = HOME / '.config/quickshell/inir/modules/iris'
 FILES = ('edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml',
-         'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml')
+         'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml',
+         'field/IrisField.qml', 'field/IrisGlassSource.qml')
 RECORD = STATE / 'current.json'
 
 
@@ -41,7 +42,7 @@ def snapshot(path):
 
 
 def patch(stage):
-    for file in ('10-geometry.patch', '20-cards.patch', '30-clock.patch', '40-idle.patch'):
+    for file in ('10-geometry.patch', '20-cards.patch', '30-clock.patch', '40-idle.patch', '50-glass.patch'):
         cmd = ['git', 'apply', '--no-index', '-p3']
         def fits(*options):
             return subprocess.run([*cmd, '--check', *options, BASE / file],
@@ -121,12 +122,13 @@ def run(mode):
                 return
             subprocess.run([sys.executable, BASE / 'test_gallery.py', stage / 'edit'], check=True, timeout=10,
                            env={**os.environ, 'TMPDIR':tmp})
-            subprocess.run([sys.executable, BASE / 'test_idle.py', stage], check=True, timeout=10,
-                           env={**os.environ, 'TMPDIR':tmp})
+            for test in ('test_idle.py', 'test_glass.py'):
+                subprocess.run([sys.executable, BASE / test, stage], check=True, timeout=10,
+                               env={**os.environ, 'TMPDIR':tmp})
             if mode == 'check':
                 print('Cambios compatibles sin instalar.')
                 return
-            # Expanding the patch set must still undo the original three edits.
+            # Expanding the patch set must still undo all earlier edits.
             previous = before.copy()
             old = saved.get('files', {})
             if old and set(old) < set(FILES) and all(digest(before[k]) == v for k, v in old.items()):
