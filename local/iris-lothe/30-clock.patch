@@ -1,0 +1,36 @@
+diff --git a/families/iris/bar/IrisIsland.qml b/families/iris/bar/IrisIsland.qml
+index 8ae3a9c..4bc111a 100644
+--- a/families/iris/bar/IrisIsland.qml
++++ b/families/iris/bar/IrisIsland.qml
+@@ -222,12 +222,15 @@ Item {
+         ? (root.islandActivity.length > 0 || root.privacyLive ? "activity" : "desktop") : root.pageFor(root.primary)
+     readonly property bool hasSystemActivity: root.recording || root.timerKind.length > 0 || root.task !== null || root.privacyLive
+ 
+-    // A job without a percentage shows how long it has run; this ticks only while one does.
++    // Task and microphone labels read the same clock. Catch up on reveal instead of ticking
++    // while the island is behind a fullscreen window. Never pause the actual job or capture.
+     property real now: Date.now()
+     Timer {
+         interval: 1000
+         repeat: true
+-        running: root.tasks.some(job => Number(job.progress ?? -1) < 0)
++        running: root.visible && !root.suppressed && (
++            root.tasks.some(job => Number(job.progress ?? -1) < 0)
++            || (root.micLive && (root.compactMode === "mic" || root.compactMode === "camera")))
+         onTriggered: root.now = Date.now()
+         onRunningChanged: root.now = Date.now()
+     }
+@@ -235,13 +238,6 @@ Item {
+     property real micSince: 0
+     readonly property bool micLive: Privacy.micActive
+     onMicLiveChanged: root.micSince = root.micLive ? Date.now() : 0
+-    Timer {
+-        interval: 1000
+-        repeat: true
+-        running: root.micLive && (root.compactMode === "mic" || root.compactMode === "camera")
+-        onTriggered: root.now = Date.now()
+-        onRunningChanged: root.now = Date.now()
+-    }
+     readonly property string micElapsed: root.micSince > 0 ? root.clockText(Math.max(0, Math.floor((root.now - root.micSince) / 1000))) : "0:00"
+     readonly property string micApp: String((Privacy.micApps ?? [])[0] ?? "")
+     function elapsedOf(job): string {

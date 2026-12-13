@@ -19,6 +19,7 @@ MouseArea {
     required property var theme
     // Glass themes show this screen's wallpaper through their plate.
     property var screen: GlobalStates.focusedScreen
+    property size previewSize: Qt.size(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)))
     readonly property real d: IrisStyle.density
     readonly property var look: IrisThemes.swatch(card.theme)
     readonly property bool current: IrisThemes.activeId === card.theme.id
@@ -72,7 +73,7 @@ MouseArea {
                     anchors.fill: parent
                     screen: card.screen
                     live: false
-                    decodeSize: Qt.size(Math.round(width), Math.round(height))
+                    decodeSize: card.previewSize
                 }
                 Rectangle {
                     anchors.fill: parent

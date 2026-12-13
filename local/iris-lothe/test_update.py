@@ -1,0 +1,92 @@
+"""Run the timer's actual script against an isolated HOME. Stub only remote, installer and IPC."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+base = Path(__file__).resolve().parent
+repo = base.parents[1]
+
+
+def executable(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('#!/usr/bin/bash\nset -eu\n' + text)
+    path.chmod(0o700)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp)
+    root = home/'.local/share/iris-lothe'
+    runtime = home/'.config/quickshell/inir'
+    plugin = home/'.local/share/inir/plugins/iris'
+    (runtime/'modules').mkdir(parents=True)
+    (runtime/'modules/iris').symlink_to(plugin)
+    root.mkdir(parents=True)
+    for p in [*base.glob('*.patch'), base/'overlay.py', base/'test_gallery.py']:
+        shutil.copy(p, root)
+    for name in ['edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml']:
+        stock = subprocess.check_output(['/usr/bin/git', 'show', '71212dbceded6525e54ba1fe66fede80228823a8:families/iris/'+name], cwd=repo)
+        dest = home/'stock'/name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(stock)
+    shutil.copytree(home/'stock', plugin)
+    rt = plugin.parents[1]/'runtime/current'
+    rt.mkdir(parents=True)
+    for part in ('lib', 'qml', 'plugins'):
+        (rt/part).symlink_to(Path.home()/'.local/share/inir/runtime/current'/part)
+    executable(home/'bin/git', '''
+case "$1" in
+    remote) echo https://github.com/snowarch/inir.git ;;
+    branch) echo main ;;
+    fetch|status|merge-base|merge) exit 0 ;;
+    rev-parse) echo 1234567abcdef ;;
+    apply) exec /usr/bin/git "$@" ;;
+    *) exit 9 ;;
+esac
+''')
+    executable(rt/'bin/qs', '''
+if [[ "$*" == *"lock status" ]]; then echo "$LOCK"; else echo "$*" >>"$HOME/ipc"; fi
+''')
+    executable(plugin.parents[1]/'cli/inir', '''
+if [[ -f "$HOME/pending" ]]; then flag=true; else flag=false; fi
+echo '{"ok":true,"sources":[{"source":"https://inir.space/hub/index.json","count":1}],"items":[{"id":"iris","compatible":true,"update":'\"$flag\"'}]}'
+''')
+    executable(root/'official/setup', r'''
+echo "$*" >>"$HOME/installations"
+cp -a "$HOME/stock/." "$HOME/.local/share/inir/plugins/iris/"
+echo '{"installMode":"repo-copy","commit":"1234567"}' >"$HOME/.config/quickshell/inir/version.json"
+rm -f "$HOME/pending"
+''')
+    def run(lock='unlocked', ok=True):
+        env = dict(HOME=tmp, PATH=tmp+'/bin:/usr/bin', LOCK=lock, LANG='C.UTF-8')
+        p = subprocess.run(['bash', base/'update'], cwd=home, env=env, timeout=25,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if (p.returncode == 0) != ok:
+            raise RuntimeError(p.stdout)
+    (runtime/'version.json').write_text('{"installMode":"repo-copy","commit":"0000000"}')
+    (home/'pending').touch()
+    run('locked')
+    assert not (home/'installations').exists()
+    run()
+    run()
+    assert (home/'installations').read_text().splitlines() == ['update -y --local --skip-deps']
+    print('PASS lock / engine upgrade / repeat skips setup')
+    (home/'pending').touch()
+    run()
+    assert (home/'installations').read_text().splitlines()[-1] == 'update -y --skip-deps'
+    for f in (home/'stock').rglob('*.qml'):
+        name = f.relative_to(home/'stock')
+        assert (plugin/name).read_bytes() == (repo/'families/iris'/name).read_bytes()
+    print('PASS Hub upgrade / all patches reapplied')
+    shutil.copytree(home/'stock', plugin, dirs_exist_ok=True)
+    run()
+    assert (plugin/'edit/IrisThemeCard.qml').read_bytes() == (repo/'families/iris/edit/IrisThemeCard.qml').read_bytes()
+    assert len((home/'installations').read_text().splitlines()) == 2
+    print('PASS independent Hub reinstall / patch without running setup')
+    (home/'pending').touch()
+    (home/'stock/bar/IrisIsland.qml').write_text('// incompatible version')
+    run(ok=False)
+    assert (plugin/'bar/IrisIsland.qml').read_text() == '// incompatible version'
+    assert (plugin/'edit/IrisEditBar.qml').read_bytes() == (home/'stock/edit/IrisEditBar.qml').read_bytes()
+    print('PASS incompatible upgrade leaves clean official release')

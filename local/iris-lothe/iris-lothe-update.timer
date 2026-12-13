@@ -1,0 +1,11 @@
+[Unit]
+Description=Buscar e instalar actualizaciones estables de iNiR y del Hub
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:20:00
+Persistent=true
+RandomizedDelaySec=10min
+Unit=iris-lothe-update.service
+
+[Install]
+WantedBy=timers.target

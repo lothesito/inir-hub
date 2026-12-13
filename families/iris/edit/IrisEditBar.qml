@@ -400,7 +400,11 @@ Item {
                 ScrollBar.vertical: IrisScrollBar { showWhileActive: true; active: sheetFlick.moving || hovered || pressed }
                 ColumnLayout {
                     id: sheetContent
-                    width: Math.max(0, sheetFlick.width - (sheetFlick.contentHeight > sheetFlick.height ? Math.round(10 * root.d) : 0))
+                    // The sheet's height follows this content's implicit height.
+                    // Reserve the scroll gutter independently of overflow: a
+                    // width-dependent card height can otherwise toggle overflow
+                    // on and off indefinitely when filtering the theme grid.
+                    width: Math.max(0, sheetFlick.width - Math.round(10 * root.d))
                     spacing: Math.round(16 * root.d)
                     Loader {
                         Layout.fillWidth: true
@@ -571,6 +575,7 @@ Item {
         ColumnLayout {
             id: themes
             property string filter: "all"
+            onFilterChanged: sheetFlick.contentY = 0
             readonly property var list: IrisThemes.all.filter(theme => themes.filter === "all" || (theme.tags ?? []).includes("anime"))
             spacing: Math.round(12 * root.d)
             TipLine { Layout.fillWidth: true; area: "themes" }
@@ -605,17 +610,37 @@ Item {
                 columns: Math.max(1, Math.min(3, Math.floor(width / Math.round(190 * root.d))))
                 rowSpacing: Math.round(12 * root.d)
                 columnSpacing: Math.round(10 * root.d)
+                // Keep the full scroll range even when a card has no delegate loaded.
+                readonly property real cardWidth: Math.max(0, (width - (columns - 1) * columnSpacing) / columns)
+                readonly property int cardHeight: Math.round(Math.max(132 * root.d, cardWidth * 0.66))
+                readonly property real stride: cardHeight + rowSpacing
+                // Change the active range once per row, not on each pixel of scrolling.
+                readonly property int firstRow: Math.floor((sheetFlick.contentY - y) / stride) - 1
+                readonly property int lastRow: Math.floor((sheetFlick.contentY + sheetFlick.height - y) / stride) + 1
+                // One Qt image-cache key per size range, including the rounded columns.
+                readonly property size previewSize: Qt.size(Math.max(1, Math.ceil(cardWidth / 32)) * 32,
+                    Math.max(1, Math.ceil(cardHeight / 32)) * 32)
                 Repeater {
                     model: themes.list
-                    IrisThemeCard {
+                    Loader {
+                        id: slot
+                        required property int index
                         required property var modelData
                         Layout.fillWidth: true
-                        Layout.preferredWidth: (cells.width - (cells.columns - 1) * cells.columnSpacing) / cells.columns
-                        theme: modelData
-                        screen: root.screenData
-                        onShareRequested: {
-                            Quickshell.clipboardText = IrisThemes.exportText(modelData)
-                            IrisEditHistory.say(Translation.tr("Copied “%1”, paste it anywhere to share it").arg(modelData.name))
+                        Layout.preferredWidth: cells.cardWidth
+                        Layout.preferredHeight: cells.cardHeight
+                        readonly property int row: Math.floor(index / cells.columns)
+                        // Warm one row beyond either edge and release the rest, including their effects.
+                        active: cells.cardWidth > 0 && sheetFlick.height > 0
+                            && row >= cells.firstRow && row <= cells.lastRow
+                        sourceComponent: IrisThemeCard {
+                            theme: slot.modelData
+                            screen: root.screenData
+                            previewSize: cells.previewSize
+                            onShareRequested: {
+                                Quickshell.clipboardText = IrisThemes.exportText(slot.modelData)
+                                IrisEditHistory.say(Translation.tr("Copied “%1”, paste it anywhere to share it").arg(slot.modelData.name))
+                            }
                         }
                     }
                 }

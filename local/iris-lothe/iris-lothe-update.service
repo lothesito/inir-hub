@@ -1,0 +1,13 @@
+[Unit]
+Description=Actualización estable de iNiR y sus módulos del Hub
+After=network-online.target
+ConditionPathExists=%h/.local/share/iris-lothe/official/setup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash %h/.local/share/iris-lothe/update
+TimeoutStartSec=20min
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin

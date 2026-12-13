@@ -1,0 +1,80 @@
+#!/usr/bin/bash
+# Only an official stable checkout can feed the live installer. Local changes stay in the worktree.
+set -euo pipefail
+export GIT_TERMINAL_PROMPT=0
+dir="$HOME/.local/share/iris-lothe"
+repo="$dir/official"
+runtime="$HOME/.config/quickshell/inir"
+cli="$HOME/.local/share/inir/cli/inir"
+marker="$HOME/.local/state/quickshell/user/update-status"
+state="$HOME/.local/state/iris-lothe"
+mkdir -p "$state"
+exec 9>"$state/update.lock"
+flock -n 9 || exit 0
+if [[ -f "$state/disabled" ]]; then echo 'Pausa local activa.'; exit 0; fi
+cd "$repo"
+test "$(git remote get-url origin)" = https://github.com/snowarch/inir.git
+test "$(git branch --show-current)" = main
+if [[ -n "$(git status --porcelain)" ]]; then
+    echo 'La copia de actualización contiene ediciones. Se conserva intacta.' >&2
+    exit 1
+fi
+timeout 90 git fetch --quiet --no-tags origin main
+git merge-base --is-ancestor HEAD origin/main || {
+    echo 'El historial oficial cambió. No se fuerza la actualización.' >&2
+    exit 1
+}
+# Read the same catalogue as the shell. Never infer "current" from a failed request.
+hub_status() {
+    timeout 90 "$cli" hub status --json --max-age 0 | jq -er '
+      if .ok and any(.sources[]; .source == "https://inir.space/hub/index.json" and
+          (.error // "") == "" and .count > 0) then
+        [.items[] | select(.update and .compatible and (.blocked // "") == "") | .id] | join(" ")
+      else error("No se pudo validar el catálogo oficial") end'
+}
+installed() { jq -er '.commit | select(test("^[0-9a-f]{7,40}$"))' "$runtime/version.json"; }
+target=$(git rev-parse origin/main)
+current=$(installed)
+pending=$(hub_status)
+qs() { timeout 6 "$HOME/.local/share/inir/runtime/current/bin/qs" -p "$runtime" ipc "$@"; }
+if [[ "$target" == "$current"* && -z "$pending" ]] && python3 "$dir/overlay.py" status; then
+    echo "iNiR $current y Hub al día."
+    exit 0
+fi
+if [[ -s "$marker" ]] && grep -Eq '^(progress:|updating|running)' "$marker"; then
+    echo 'Hay otra actualización en curso.'
+    exit 0
+fi
+if [[ "$(qs call lock status)" != unlocked ]]; then
+    echo 'Pantalla bloqueada o sin respuesta. Se aplaza la actualización.'
+    exit 0
+fi
+# A user channel switch, a custom build or a newer install must never be downgraded.
+git merge-base --is-ancestor "$current" "$target"
+test "$(jq -r .installMode "$runtime/version.json")" = repo-copy
+echo "iNiR $current -> $target. Hub pendiente: $pending"
+git merge --ff-only "$target"
+if [[ "$target" != "$current"* ]]; then
+    ./setup update -y --local --skip-deps
+elif [[ -n "$pending" ]]; then
+    ./setup update -y --skip-deps
+fi
+# Setup may report success after restoring a snapshot. Check both sources again.
+current=$(installed)
+[[ "$target" == "$current"* ]]
+pending=$(hub_status)
+if [[ -n "$pending" ]]; then echo "Pendientes tras actualizar: $pending" >&2; exit 1; fi
+if ! python3 "$dir/overlay.py" status; then
+    # A Hub-only installation can change the files without restarting inir.service.
+    python3 "$dir/overlay.py" apply
+    if python3 "$dir/overlay.py" status; then
+        test "$(qs call lock status)" = unlocked
+        qs call dev reload
+    fi
+fi
+for _ in {1..15}; do
+    if qs call lock status | grep -qxE 'locked|unlocked'; then break; fi
+    sleep 2
+done
+qs call lock status | grep -qxE 'locked|unlocked'
+echo "Actualización verificada en iNiR $current."

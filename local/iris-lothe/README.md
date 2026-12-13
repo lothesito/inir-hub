@@ -1,0 +1,64 @@
+# iRiS local
+
+Estos cambios son para un fork personal de iNiR Hub. Parten del commit `71212db` de `snowarch/inir-hub` y de iRiS 2.33.170.
+El parche de geometría viene del [cambio oficial de snowarch](https://github.com/snowarch/inir-hub/commit/ceb3f1b3ae1b790d60ee01a806c203f1c365301f).
+
+## Cómo se actualiza
+
+El temporizador de usuario consulta la rama estable de iNiR y el catálogo oficial del Hub cada seis horas.
+Tiene hasta diez minutos de margen. Si la sesión está bloqueada o iNiR no responde, aplaza la instalación.
+El instalador oficial puede reiniciar iNiR al cambiar la versión. El temporizador omite la instalación de dependencias del sistema.
+
+La copia limpia de iNiR vive en `~/.local/share/iris-lothe/official`. La primera actualización completa puede registrar esa ruta en `version.json`.
+Los cambios de otros repositorios locales quedan fuera. El temporizador nunca publica en GitHub.
+
+Antes de iniciar iNiR, el ajuste de systemd prueba los parches sobre una copia temporal de los módulos instalados.
+Omite los parches ya incorporados. Si un parche entra en conflicto, deja intactos los archivos recibidos del Hub.
+Guarda las versiones anteriores en `~/work/_backups/AAAA-MM/iris-lothe/`. El registro de usuario muestra los errores.
+
+## Consultar el estado
+
+```bash
+systemctl --user list-timers iris-lothe-update.timer
+journalctl --user -u iris-lothe-update.service -n 25
+journalctl --user -u inir.service -n 50
+python3 ~/.local/share/iris-lothe/overlay.py status
+```
+
+El último comando devuelve 0 si los archivos coinciden con el último ajuste y 3 si han cambiado.
+
+## Pausar y revertir
+
+Espera a que termine cualquier actualización en curso. Si quieres pausar solo las actualizaciones, ejecuta únicamente el primer comando.
+Para volver a la versión oficial, ejecuta el resto con la pantalla desbloqueada. Recarga la interfaz solo si la restauración termina sin errores.
+
+```bash
+systemctl --user disable --now iris-lothe-update.timer
+touch ~/.local/state/iris-lothe/disabled
+python3 ~/.local/share/iris-lothe/overlay.py restore &&
+    ~/.local/share/inir/runtime/current/bin/qs -p ~/.config/quickshell/inir ipc call dev reload
+```
+
+El comando de restauración rechaza los archivos modificados por terceros. Nunca copies una versión antigua sobre otra nueva.
+
+## Reactivar
+
+```bash
+rm -f ~/.local/state/iris-lothe/disabled
+systemctl --user enable --now iris-lothe-update.timer
+systemctl --user start iris-lothe-update.service
+```
+
+## Pruebas locales
+
+Ejecuta estos comandos desde esta carpeta. Necesitas `qml6`, el entorno de Qt de iNiR y el commit base en Git.
+
+```bash
+python3 test_gallery.py
+python3 test_overlay.py
+python3 test_update.py
+```
+
+La primera prueba usa la cuadrícula y el reloj reales con tarjetas simplificadas en Qt fuera de pantalla.
+Las otras pruebas usan copias temporales. La última simula Git remoto, el instalador y la comunicación con el escritorio.
+Si cambias los módulos, actualiza también los parches y repite las pruebas antes de copiarlos a la instalación.

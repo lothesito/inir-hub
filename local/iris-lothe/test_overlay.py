@@ -1,0 +1,69 @@
+"""No network or live writes. Simulate an official replacement, conflict and undo."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+base = Path(__file__).resolve().parent
+src = base.parents[1]
+names = ('edit/IrisEditBar.qml', 'edit/IrisThemeCard.qml', 'bar/IrisIsland.qml')
+with tempfile.TemporaryDirectory() as root:
+    home = Path(root)
+    plugin = home / '.local/share/inir/plugins/iris'
+    link = home / '.config/quickshell/inir/modules/iris'
+    link.parent.mkdir(parents=True)
+    link.symlink_to(plugin)
+    plugin.mkdir(parents=True)
+    (plugin.parents[1] / 'runtime').symlink_to(Path.home()/'.local/share/inir/runtime')
+    env = dict(os.environ, HOME=root)
+
+    def run(mode, ok=True):
+        res = subprocess.run([sys.executable, base / 'overlay.py', mode], cwd=home, env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if (res.returncode == 0) != ok:
+            raise RuntimeError(res.stdout)
+        return res.stdout
+
+    def snapshot():
+        return {name: (plugin/name).read_bytes() for name in names}
+
+    def deploy(files):
+        for name, data in files.items():
+            (plugin/name).parent.mkdir(exist_ok=True)
+            (plugin/name).write_bytes(data)
+
+    stock = {name: subprocess.check_output(['git', 'show', '71212dbceded6525e54ba1fe66fede80228823a8:families/iris/'+name], cwd=src) for name in names}
+    expected = {name: (src / 'families/iris' / name).read_bytes() for name in names}
+    deploy(stock)
+    run('check')
+    assert snapshot() == stock
+    run('apply')
+    assert snapshot() == expected
+    run('apply')
+    assert snapshot() == expected
+    run('restore')
+    assert snapshot() == stock
+    print('PASS check / apply / repeat / restore')
+    subprocess.run(['git', 'apply', '-p3', '--no-index', base/'10-geometry.patch'], cwd=plugin, check=True)
+    updated = snapshot()
+    updated[names[0]] += b'\n// New upstream functionality\n'
+    deploy(updated)
+    run('apply')
+    assert snapshot()[names[0]] == expected[names[0]] + b'\n// New upstream functionality\n'
+    run('restore')
+    assert snapshot() == updated
+    print('PASS upstream fix / unrelated change / restore new release')
+    conflict = stock.copy()
+    conflict[names[1]] = conflict[names[1]].replace(b'decodeSize: Qt.size(', b'decodeSize: other(')
+    deploy(conflict)
+    assert 'patch' in run('apply', False)
+    assert snapshot() == conflict
+    print('PASS conflict leaves every original intact')
+    deploy(stock)
+    run('apply')
+    (plugin/names[2]).write_bytes(b'changed by someone else')
+    current = snapshot()
+    run('restore', False)
+    assert snapshot() == current
+    print('PASS no overwrite of edits on restore')
