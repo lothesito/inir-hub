@@ -62,3 +62,13 @@ python3 test_update.py
 La primera prueba usa la cuadrícula y el reloj reales con tarjetas simplificadas en Qt fuera de pantalla.
 Las otras pruebas usan copias temporales. La última simula Git remoto, el instalador y la comunicación con el escritorio.
 Si cambias los módulos, actualiza también los parches y repite las pruebas antes de copiarlos a la instalación.
+
+## Ahorro de trabajo en las islas
+
+El parche 40-idle evita mantener capas de animación para indicadores inmóviles. Suspende el visualizador oculto y concentra cada actualización de audio en un solo cálculo. Los paneles cerrados sueltan su capa de vidrio cuando termina el cierre.
+
+Ejecuta `python3 test_idle.py` para comprobar el reposo, la reactivación, el cambio de estilo y la condición de carga del vidrio. La prueba usa los dos componentes QML reales, con una fuente de audio y una capa de ventana simuladas. El instalador repite la prueba con los archivos de cada actualización antes de aplicarlos.
+
+Las barras, los puntos y el anillo usan las muestras de audio como reloj. Cada muestra actualiza la forma con la curva cúbica de iRiS. Si dejan de llegar cambios, un temporizador termina el movimiento y se detiene. El modo de onda conserva su trazo directo. La pantalla mantiene su frecuencia. En pantallas de alta frecuencia, el visualizador muestra menos posiciones intermedias entre muestras.
+
+La prueba incluye una nota sostenida, el fin del movimiento, la pausa durante una transición y el modo sin animaciones.

@@ -7,7 +7,8 @@ import tempfile
 
 base = Path(__file__).resolve().parent
 src = base.parents[1]
-names = ('edit/IrisEditBar.qml', 'edit/IrisThemeCard.qml', 'bar/IrisIsland.qml')
+names = ('edit/IrisEditBar.qml', 'edit/IrisThemeCard.qml', 'bar/IrisIsland.qml',
+         'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml')
 with tempfile.TemporaryDirectory() as root:
     home = Path(root)
     plugin = home / '.local/share/inir/plugins/iris'
@@ -67,3 +68,24 @@ with tempfile.TemporaryDirectory() as root:
     run('restore', False)
     assert snapshot() == current
     print('PASS no overwrite of edits on restore')
+
+    # Upgrade the initial three-file overlay in place, then undo both generations.
+    import hashlib
+    import json
+    deploy(stock)
+    old_files = names[:3]
+    for patch in ('10-geometry.patch', '20-cards.patch', '30-clock.patch'):
+        subprocess.run(['git', 'apply', '-p3', '--no-index', base/patch], cwd=plugin, check=True)
+    backup = home/'saved'
+    for name in old_files:
+        (backup/name).parent.mkdir(parents=True, exist_ok=True)
+        (backup/name).write_bytes(stock[name])
+    record = home/'.local/state/iris-lothe/current.json'
+    record.write_text(json.dumps(dict(backup=str(backup), files={
+        name: hashlib.sha256((plugin/name).read_bytes()).hexdigest() for name in old_files})))
+    run('apply')
+    assert snapshot() == expected
+    run('status')
+    run('restore')
+    assert snapshot() == stock
+    print('PASS previous installation upgrades and restores the official files')
