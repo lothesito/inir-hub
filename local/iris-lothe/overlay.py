@@ -112,7 +112,14 @@ def run(mode):
             return
         with tempfile.TemporaryDirectory(dir=STATE) as tmp:
             stage = Path(tmp)
-            for name, data in before.items():
+            # An upgrade can change an existing hunk. Replay from the originals only
+            # when every previously patched file still matches our saved installation.
+            previous = before.copy()
+            old = saved.get('files', {})
+            if old and set(old) <= set(FILES) and all(digest(before[k]) == v for k, v in old.items()):
+                for key in old:
+                    previous[key] = (Path(saved['backup']) / key).read_bytes()
+            for name, data in previous.items():
                 (stage / name).parent.mkdir(exist_ok=True)
                 (stage / name).write_bytes(data)
             patch(stage)
@@ -128,12 +135,6 @@ def run(mode):
             if mode == 'check':
                 print('Cambios compatibles sin instalar.')
                 return
-            # Expanding the patch set must still undo all earlier edits.
-            previous = before.copy()
-            old = saved.get('files', {})
-            if old and set(old) < set(FILES) and all(digest(before[k]) == v for k, v in old.items()):
-                for key in old:
-                    previous[key] = (Path(saved['backup']) / key).read_bytes()
             install(LINK, PLUGIN, before, after, previous=previous)
             print('Ajustes de iRiS instalados.')
 

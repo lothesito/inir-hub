@@ -17,6 +17,11 @@ def component(name):
 
 
 field = component('IrisField').replace('root.QsWindow.contentItem', 'null').replace('root.QsWindow.window', 'null')
+# Count reads of the packed vectors during motion without adding a QML dependency on the counter.
+field = field.replace('id: pass', """id: pass
+        readonly property var reads: ({ total: 0 })
+        function readSlot(value) { reads.total++; return value }""")
+field = re.sub(r'pass\.packed\.(?:geometry|corners|link)\[\d+\]', r'pass.readSlot(\g<0>)', field)
 vectors = re.findall(r'property vector4d \w+: IrisStyle\.(\w+)\s*\n', field)
 singletons = {
     'IrisStyle': '\n'.join(f'property vector4d {v}: Qt.vector4d(0,0,0,0)' for v in vectors) + '''
@@ -111,7 +116,7 @@ Item {
         check(!source.ready && !loader.active, "loading")
         view.ready = true
         const pass = field.children.find(c => c.packed !== undefined)
-        const body = (id,joins,glass) => ({id:id, joins:joins, glass:glass, x:1,y:2,width:10,height:6})
+        const body = (id,joins,glass) => ({id:id, joins:joins, glass:glass, x:1,y:2,width:10,height:6, radius:4})
         const island = body("main", "frame", "inherit"), child = body("child", "main", false)
         const grandchild = body("extra", ["missing","child"], "compositor")
         const cycle = body("a","b",false)
@@ -136,7 +141,10 @@ Item {
         field.frameGlass = 1
         const full = Array.from({length:21}, (_,i)=>body("s"+i, "frame", true))
         full[19].frost = 0.5
+        full[1].corners = {tl:1,tr:2,br:3,bl:4}
         field.shapes = full
+        check(pass.corners0.x===4 && pass.corners0.z===4, "uniform radius")
+        check(pass.corners1.x===1 && pass.corners1.z===3, "unequal corners")
         check(pass.packed.count===20 && Math.abs(pass.link19.w-0.8)<0.001, "capacity and frost")
         for (const n of [1,0,6,20,2]) {
             field.shapes = full.slice(0,n)
@@ -145,6 +153,19 @@ Item {
                     && pass["link"+i].y===(i<n ? -1 : 0), "stale slot "+i)
             }
         }
+        for (const n of [1,6,20,2,0]) {
+            field.shapes = full.slice(0,n)
+            pass.reads.total = 0
+            field.shapes = full.slice(0,n).map(s => Object.assign({},s,{x:19}))
+            if (n) check(pass.shape0.x===24, "moving body")
+            check(pass.reads.total===3*n, "body count "+n+", slot reads "+pass.reads.total)
+        }
+        field.width = 500
+        field.height = 500
+        field.shapes = [{x:240,y:240,width:20,height:20}]
+        check(field.quietRect.x===260+field.reach+32 && field.quietRect.y<100, "equal clear areas")
+        field.shapes = [{x:0,y:0,width:500,height:500}]
+        check(field.quietRect.z===0 && field.quietRect.w===0, "fully covered field")
         console.log("PASS glass / colour / loading / joins / frost / capacity / shrinking")
     }
     Component.onCompleted: Qt.callLater(function() {

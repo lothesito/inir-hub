@@ -75,7 +75,12 @@ with tempfile.TemporaryDirectory() as root:
     import json
     initial = ('10-geometry.patch', '20-cards.patch', '30-clock.patch')
     idle = (*initial, '40-idle.patch')
-    for old_files, patches in ((names[:3], initial), (names[:6], idle), (names[:8], (*idle, '50-glass.patch'))):
+    prior = home/'prior-glass.patch'
+    prior.write_bytes(subprocess.check_output(
+        ['git', 'show', '036c0e502fa547ae876aceec1c4064f8d98c86ba:local/iris-lothe/50-glass.patch'], cwd=src))
+    glass = (*idle, prior)
+    for old_files, patches in ((names[:3], initial), (names[:6], idle), (names[:8], glass),
+                               (names, (*glass, '60-blur.patch'))):
         deploy(stock)
         for patch in patches:
             subprocess.run(['git', 'apply', '-p3', '--no-index', base/patch], cwd=plugin, check=True)
