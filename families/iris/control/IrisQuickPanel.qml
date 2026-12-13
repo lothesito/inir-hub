@@ -21,7 +21,10 @@ ColumnLayout {
         interval: 3000
         repeat: true
         triggeredOnStart: true
-        running: root.visible
+        // A collapsed island keeps its page visible but disabled while it is warm.
+        running: root.visible && root.enabled && (root.picker === "display"
+            || IrisControlOptions.gridModules.includes("brightness")
+            || (IrisControlOptions.gridModules.includes("levels") && IrisControlOptions.levelIds.includes("brightness")))
         onTriggered: Brightness.getMonitorForScreen(root.targetScreen)?.refresh()
     }
     readonly property real d: IrisStyle.density
@@ -287,11 +290,42 @@ ColumnLayout {
                         : root.picker === "bluetooth" ? bluetoothList.implicitHeight
                         : root.picker === "display" ? displayList.implicitHeight
                         : root.picker === "system" ? systemList.implicitHeight : deviceList.implicitHeight
-                    IrisDeviceList { id: deviceList; rowRadius: root.listRadius; width: parent.width; visible: root.picker === "devices" }
-                    IrisDisplayList { id: displayList; width: parent.width; visible: root.picker === "display"; targetScreen: root.targetScreen }
-                    IrisSystemList { id: systemList; rowRadius: root.listRadius; width: parent.width; visible: root.picker === "system" }
-                    IrisNetworkList { id: networkList; rowRadius: root.listRadius; width: parent.width; visible: root.picker === "network" }
-                    IrisBluetoothList { id: bluetoothList; rowRadius: root.listRadius; width: parent.width; visible: root.picker === "bluetooth" }
+                    // Build each list on first use. Keep it for this panel's lifetime so switching
+                    // pickers preserves text entry and pending slider changes.
+                    component PickerSlot: Loader {
+                        id: slot
+                        required property string kind
+                        readonly property bool selected: root.picker === slot.kind
+                        width: pickerStack.width
+                        visible: slot.selected
+                        active: false
+                        onSelectedChanged: if (slot.selected) slot.active = true
+                    }
+                    PickerSlot {
+                        id: deviceList
+                        kind: "devices"
+                        sourceComponent: IrisDeviceList { rowRadius: root.listRadius }
+                    }
+                    PickerSlot {
+                        id: displayList
+                        kind: "display"
+                        sourceComponent: IrisDisplayList { targetScreen: root.targetScreen }
+                    }
+                    PickerSlot {
+                        id: systemList
+                        kind: "system"
+                        sourceComponent: IrisSystemList { rowRadius: root.listRadius }
+                    }
+                    PickerSlot {
+                        id: networkList
+                        kind: "network"
+                        sourceComponent: IrisNetworkList { rowRadius: root.listRadius }
+                    }
+                    PickerSlot {
+                        id: bluetoothList
+                        kind: "bluetooth"
+                        sourceComponent: IrisBluetoothList { rowRadius: root.listRadius }
+                    }
                 }
             }
 

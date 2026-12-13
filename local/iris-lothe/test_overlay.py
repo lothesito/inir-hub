@@ -9,7 +9,8 @@ base = Path(__file__).resolve().parent
 src = base.parents[1]
 names = ('edit/IrisEditBar.qml', 'edit/IrisThemeCard.qml', 'bar/IrisIsland.qml',
          'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml',
-         'field/IrisField.qml', 'field/IrisGlassSource.qml', 'widgets/IrisWidgetFace.qml')
+         'field/IrisField.qml', 'field/IrisGlassSource.qml', 'widgets/IrisWidgetFace.qml',
+         'control/IrisQuickPanel.qml', 'control/IrisControlGrid.qml')
 with tempfile.TemporaryDirectory() as root:
     home = Path(root)
     plugin = home / '.local/share/inir/plugins/iris'
@@ -80,7 +81,8 @@ with tempfile.TemporaryDirectory() as root:
         ['git', 'show', '036c0e502fa547ae876aceec1c4064f8d98c86ba:local/iris-lothe/50-glass.patch'], cwd=src))
     glass = (*idle, prior)
     for old_files, patches in ((names[:3], initial), (names[:6], idle), (names[:8], glass),
-                               (names, (*glass, '60-blur.patch'))):
+                               (names[:9], (*glass, '60-blur.patch')),
+                               (names[:9], (*idle, '50-glass.patch', '60-blur.patch'))):
         deploy(stock)
         for patch in patches:
             subprocess.run(['git', 'apply', '-p3', '--no-index', base/patch], cwd=plugin, check=True)

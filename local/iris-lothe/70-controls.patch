@@ -1,0 +1,109 @@
+diff --git a/families/iris/control/IrisControlGrid.qml b/families/iris/control/IrisControlGrid.qml
+index d94ac3a..ebedc26 100644
+--- a/families/iris/control/IrisControlGrid.qml
++++ b/families/iris/control/IrisControlGrid.qml
+@@ -799,5 +799,6 @@ Item {
+             clip: true
+             IrisSkin { id: mediaPlate; part: "controlPlate"; host: nowPlaying; visible: nowPlaying.hasPlayer; z: -1 }
+-            PlayerBase { id: media; player: MprisController.activePlayer; positionUpdatesActive: nowPlaying.visible }
++            // This tile has transport keys but no timeline.
++            PlayerBase { id: media; player: MprisController.activePlayer; positionUpdatesActive: false }
+             Loader {
+                 anchors.fill: parent
+@@ -955,12 +956,10 @@ Item {
+         spacing: 0
+         Repeater {
+-            model: [
+-                { glyph: "fast_rewind", action: "previous" },
+-                { glyph: transport.player?.effectiveIsPlaying ? "pause" : "play_arrow", action: "toggle" },
+-                { glyph: "fast_forward", action: "next" }
+-            ]
++            // Three layouts share this component. Only the visible one needs keys, and a
++            // playback change updates the middle glyph without rebuilding any buttons.
++            model: transport.visible ? ["previous", "toggle", "next"] : []
+             IrisButton {
+                 id: transportButton
+-                required property var modelData
++                required property string modelData
+                 Layout.fillWidth: true
+                 quiet: true
+@@ -968,12 +967,14 @@ Item {
+                 implicitHeight: Math.round(30 * root.d)
+                 buttonRadius: IrisStyle.capsule(height)
+-                Accessible.name: transportButton.modelData.action
+-                onClicked: transportButton.modelData.action === "previous" ? transport.player.previous()
+-                    : transportButton.modelData.action === "next" ? transport.player.next() : transport.player.togglePlaying()
++                Accessible.name: transportButton.modelData
++                onClicked: transportButton.modelData === "previous" ? transport.player.previous()
++                    : transportButton.modelData === "next" ? transport.player.next() : transport.player.togglePlaying()
+                 MaterialSymbol {
+                     anchors.centerIn: parent
+-                    text: transportButton.modelData.glyph
++                    text: transportButton.modelData === "previous" ? "fast_rewind"
++                        : transportButton.modelData === "next" ? "fast_forward"
++                        : transport.player?.effectiveIsPlaying ? "pause" : "play_arrow"
+                     fill: 1
+-                    iconSize: Math.round((transportButton.modelData.action === "toggle" ? 26 : 20) * root.d)
++                    iconSize: Math.round((transportButton.modelData === "toggle" ? 26 : 20) * root.d)
+                     color: transport.live ? IrisStyle.text : IrisStyle.textTertiary
+                 }
+diff --git a/families/iris/control/IrisQuickPanel.qml b/families/iris/control/IrisQuickPanel.qml
+index d337f19..4c9e7c8 100644
+--- a/families/iris/control/IrisQuickPanel.qml
++++ b/families/iris/control/IrisQuickPanel.qml
+@@ -22,5 +22,8 @@ ColumnLayout {
+         repeat: true
+         triggeredOnStart: true
+-        running: root.visible
++        // A collapsed island keeps its page visible but disabled while it is warm.
++        running: root.visible && root.enabled && (root.picker === "display"
++            || IrisControlOptions.gridModules.includes("brightness")
++            || (IrisControlOptions.gridModules.includes("levels") && IrisControlOptions.levelIds.includes("brightness")))
+         onTriggered: Brightness.getMonitorForScreen(root.targetScreen)?.refresh()
+     }
+@@ -288,9 +291,40 @@ ColumnLayout {
+                         : root.picker === "display" ? displayList.implicitHeight
+                         : root.picker === "system" ? systemList.implicitHeight : deviceList.implicitHeight
+-                    IrisDeviceList { id: deviceList; rowRadius: root.listRadius; width: parent.width; visible: root.picker === "devices" }
+-                    IrisDisplayList { id: displayList; width: parent.width; visible: root.picker === "display"; targetScreen: root.targetScreen }
+-                    IrisSystemList { id: systemList; rowRadius: root.listRadius; width: parent.width; visible: root.picker === "system" }
+-                    IrisNetworkList { id: networkList; rowRadius: root.listRadius; width: parent.width; visible: root.picker === "network" }
+-                    IrisBluetoothList { id: bluetoothList; rowRadius: root.listRadius; width: parent.width; visible: root.picker === "bluetooth" }
++                    // Build each list on first use. Keep it for this panel's lifetime so switching
++                    // pickers preserves text entry and pending slider changes.
++                    component PickerSlot: Loader {
++                        id: slot
++                        required property string kind
++                        readonly property bool selected: root.picker === slot.kind
++                        width: pickerStack.width
++                        visible: slot.selected
++                        active: false
++                        onSelectedChanged: if (slot.selected) slot.active = true
++                    }
++                    PickerSlot {
++                        id: deviceList
++                        kind: "devices"
++                        sourceComponent: IrisDeviceList { rowRadius: root.listRadius }
++                    }
++                    PickerSlot {
++                        id: displayList
++                        kind: "display"
++                        sourceComponent: IrisDisplayList { targetScreen: root.targetScreen }
++                    }
++                    PickerSlot {
++                        id: systemList
++                        kind: "system"
++                        sourceComponent: IrisSystemList { rowRadius: root.listRadius }
++                    }
++                    PickerSlot {
++                        id: networkList
++                        kind: "network"
++                        sourceComponent: IrisNetworkList { rowRadius: root.listRadius }
++                    }
++                    PickerSlot {
++                        id: bluetoothList
++                        kind: "bluetooth"
++                        sourceComponent: IrisBluetoothList { rowRadius: root.listRadius }
++                    }
+                 }
+             }

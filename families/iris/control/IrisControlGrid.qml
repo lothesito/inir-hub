@@ -798,7 +798,8 @@ Item {
             color: nowPlaying.hasPlayer && !mediaPlate.active ? IrisStyle.fillQuiet : "transparent"
             clip: true
             IrisSkin { id: mediaPlate; part: "controlPlate"; host: nowPlaying; visible: nowPlaying.hasPlayer; z: -1 }
-            PlayerBase { id: media; player: MprisController.activePlayer; positionUpdatesActive: nowPlaying.visible }
+            // This tile has transport keys but no timeline.
+            PlayerBase { id: media; player: MprisController.activePlayer; positionUpdatesActive: false }
             Loader {
                 anchors.fill: parent
                 active: nowPlaying.hasPlayer && (Config.options?.iris?.player?.artworkBackground ?? true)
@@ -954,27 +955,27 @@ Item {
         property bool live: false
         spacing: 0
         Repeater {
-            model: [
-                { glyph: "fast_rewind", action: "previous" },
-                { glyph: transport.player?.effectiveIsPlaying ? "pause" : "play_arrow", action: "toggle" },
-                { glyph: "fast_forward", action: "next" }
-            ]
+            // Three layouts share this component. Only the visible one needs keys, and a
+            // playback change updates the middle glyph without rebuilding any buttons.
+            model: transport.visible ? ["previous", "toggle", "next"] : []
             IrisButton {
                 id: transportButton
-                required property var modelData
+                required property string modelData
                 Layout.fillWidth: true
                 quiet: true
                 enabled: transport.live && !root.editing
                 implicitHeight: Math.round(30 * root.d)
                 buttonRadius: IrisStyle.capsule(height)
-                Accessible.name: transportButton.modelData.action
-                onClicked: transportButton.modelData.action === "previous" ? transport.player.previous()
-                    : transportButton.modelData.action === "next" ? transport.player.next() : transport.player.togglePlaying()
+                Accessible.name: transportButton.modelData
+                onClicked: transportButton.modelData === "previous" ? transport.player.previous()
+                    : transportButton.modelData === "next" ? transport.player.next() : transport.player.togglePlaying()
                 MaterialSymbol {
                     anchors.centerIn: parent
-                    text: transportButton.modelData.glyph
+                    text: transportButton.modelData === "previous" ? "fast_rewind"
+                        : transportButton.modelData === "next" ? "fast_forward"
+                        : transport.player?.effectiveIsPlaying ? "pause" : "play_arrow"
                     fill: 1
-                    iconSize: Math.round((transportButton.modelData.action === "toggle" ? 26 : 20) * root.d)
+                    iconSize: Math.round((transportButton.modelData === "toggle" ? 26 : 20) * root.d)
                     color: transport.live ? IrisStyle.text : IrisStyle.textTertiary
                 }
             }
