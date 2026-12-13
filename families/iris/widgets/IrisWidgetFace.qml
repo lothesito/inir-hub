@@ -315,41 +315,46 @@ Item {
                 height: crop.height
                 sourceComponent: Item {
                     readonly property Item texture: frostSource
-                    MultiEffect {
-                        id: frostBlur
-                        anchors.fill: parent
-                        visible: !root.lensed
-                        source: crop
-                        blurEnabled: true
-                        blur: root.widget.look.blur
-                        blurMax: IrisStyle.glassBlurMax
-                        saturation: IrisStyle.widgetGlassSaturation
+                    // A hidden MultiEffect still builds its blur chain. Only create the selected surface.
+                    Loader {
+                        id: surface
+                        x: root.lensed ? glassPane.into.x : 0
+                        y: root.lensed ? glassPane.into.y : 0
+                        width: root.lensed ? root.width : crop.width
+                        height: root.lensed ? root.height : crop.height
+                        sourceComponent: root.lensed ? lensSurface : blurSurface
                     }
-                    // The lens bends what its die cuts: the Design's plate lays its own colour over it.
-                    LiquidGlass {
-                        id: frostLens
-                        x: glassPane.into.x
-                        y: glassPane.into.y
-                        width: root.width
-                        height: root.height
-                        visible: root.lensed
-                        radius: root.radius
-                        backdrop: crop
-                        blur: glassPane.blur
-                        screenX: glassPane.into.x
-                        screenY: glassPane.into.y
-                        screenWidth: crop.width
-                        screenHeight: crop.height
-                        readable: false
-                        rimStrength: 0
-                        tintOpacity: 0
+                    Component {
+                        id: blurSurface
+                        MultiEffect {
+                            source: crop
+                            blurEnabled: true
+                            blur: root.widget.look.blur
+                            blurMax: IrisStyle.glassBlurMax
+                            saturation: IrisStyle.widgetGlassSaturation
+                        }
+                    }
+                    Component {
+                        id: lensSurface
+                        LiquidGlass {
+                            radius: root.radius
+                            backdrop: crop
+                            blur: glassPane.blur
+                            screenX: glassPane.into.x
+                            screenY: glassPane.into.y
+                            screenWidth: crop.width
+                            screenHeight: crop.height
+                            readable: false
+                            rimStrength: 0
+                            tintOpacity: 0
+                        }
                     }
                     ShaderEffectSource {
                         id: frostSource
                         visible: false
                         width: root.width
                         height: root.height
-                        sourceItem: root.lensed ? frostLens : frostBlur
+                        sourceItem: surface.item
                         hideSource: true
                         sourceRect: root.lensed ? Qt.rect(0, 0, 0, 0) : Qt.rect(glassPane.margin, glassPane.margin, root.width, root.height)
                         live: true
@@ -523,22 +528,24 @@ Item {
                 visible: false
             }
             // The shadow comes from a copy behind the body: a layered body would resample its text.
-            MultiEffect {
+            Loader {
                 x: bodyCopy.x
                 y: bodyCopy.y + 1
                 width: bodyCopy.width
                 height: bodyCopy.height
-                visible: root.textShadow > 0.05 && slider.shadowed !== null
-                source: bodyCopy
-                brightness: root.lightBackdrop ? 1 : -1
-                colorization: IrisStyle.glow > 0 && !root.lightBackdrop ? 1 : 0
-                colorizationColor: Qt.rgba(IrisStyle.plateShadow.r, IrisStyle.plateShadow.g, IrisStyle.plateShadow.b, 1)
-                blurEnabled: true
-                // A bare face has no plate, and a wallpaper is rarely one tone: over a light collar across a dark picture its
-                // white figures fell to a soft grey smudge. Drawn tight and dense, the shadow is an edge every glyph keeps.
-                blur: root.clear ? 0.15 : 0.5
-                autoPaddingEnabled: true
-                opacity: Math.min(1, (root.lightBackdrop ? IrisStyle.frostShadow : IrisStyle.plateShadow.a) * root.textShadow + (root.clear ? 0.45 : 0))
+                active: bodyCopy.sourceItem !== null
+                sourceComponent: MultiEffect {
+                    source: bodyCopy
+                    brightness: root.lightBackdrop ? 1 : -1
+                    colorization: IrisStyle.glow > 0 && !root.lightBackdrop ? 1 : 0
+                    colorizationColor: Qt.rgba(IrisStyle.plateShadow.r, IrisStyle.plateShadow.g, IrisStyle.plateShadow.b, 1)
+                    blurEnabled: true
+                    // A bare face has no plate, and a wallpaper is rarely one tone: over a light collar across a dark picture its
+                    // white figures fell to a soft grey smudge. Drawn tight and dense, the shadow is an edge every glyph keeps.
+                    blur: root.clear ? 0.15 : 0.5
+                    autoPaddingEnabled: true
+                    opacity: Math.min(1, (root.lightBackdrop ? IrisStyle.frostShadow : IrisStyle.plateShadow.a) * root.textShadow + (root.clear ? 0.45 : 0))
+                }
             }
 
             Loader {

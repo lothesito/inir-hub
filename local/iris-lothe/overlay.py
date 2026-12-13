@@ -17,7 +17,7 @@ PLUGIN = HOME / '.local/share/inir/plugins/iris'
 LINK = HOME / '.config/quickshell/inir/modules/iris'
 FILES = ('edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml',
          'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml',
-         'field/IrisField.qml', 'field/IrisGlassSource.qml')
+         'field/IrisField.qml', 'field/IrisGlassSource.qml', 'widgets/IrisWidgetFace.qml')
 RECORD = STATE / 'current.json'
 
 
@@ -42,7 +42,7 @@ def snapshot(path):
 
 
 def patch(stage):
-    for file in ('10-geometry.patch', '20-cards.patch', '30-clock.patch', '40-idle.patch', '50-glass.patch'):
+    for file in ('10-geometry.patch', '20-cards.patch', '30-clock.patch', '40-idle.patch', '50-glass.patch', '60-blur.patch'):
         cmd = ['git', 'apply', '--no-index', '-p3']
         def fits(*options):
             return subprocess.run([*cmd, '--check', *options, BASE / file],
@@ -122,7 +122,7 @@ def run(mode):
                 return
             subprocess.run([sys.executable, BASE / 'test_gallery.py', stage / 'edit'], check=True, timeout=10,
                            env={**os.environ, 'TMPDIR':tmp})
-            for test in ('test_idle.py', 'test_glass.py'):
+            for test in ('test_idle.py', 'test_glass.py', 'test_blur.py'):
                 subprocess.run([sys.executable, BASE / test, stage], check=True, timeout=10,
                                env={**os.environ, 'TMPDIR':tmp})
             if mode == 'check':
