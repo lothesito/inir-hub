@@ -31,10 +31,19 @@ Item {
     // Inside the chassis, once it is still around the bars, they draw in a surface of their own (LiveLayer):
     // at 60 Hz here they repainted the whole output and Niri recomposed it (the edge bubble alone: ~9 points of
     // Niri's GPU). Anywhere else (Settings, previews, the lock) they draw in place.
-    LiveLayer {
+    // The outer item still supplies its implicit size to the island. No window
+    // callback, delegates or Cava subscription for an invisible face.
+    Loader {
         anchors.fill: parent
-        live: root.running
-        content: bars
+        active: root.visible
+        sourceComponent: root.running ? liveBars : bars
+    }
+    Component {
+        id: liveBars
+        LiveLayer {
+            live: root.running
+            content: bars
+        }
     }
 
     Component {
@@ -42,15 +51,26 @@ Item {
         Item {
             id: face
             property bool drawing: false
-            CavaProcess { id: cava; active: root.running && face.drawing && face.visible }
-            // Each band is the loudest bin under it, as a level 0..1; a fixed shape while cava has not answered.
-            readonly property var levels: {
-                const n = Math.max(1, root.bars)
+            readonly property bool listening: root.running && face.drawing && face.visible
+            property var levels: []
+            CavaProcess {
+                id: cava
+                active: face.listening
+                // One sample publishes points and its normalization ceiling separately.
+                onPointsChanged: if (face.listening) Qt.callLater(face.refresh)
+                onNormalizationCeilingChanged: if (face.listening) Qt.callLater(face.refresh)
+            }
+            onListeningChanged: {
+                if (face.listening) Qt.callLater(face.refresh)
+                else face.levels = []
+            }
+            readonly property int bands: Math.max(1, root.bars)
+            onBandsChanged: if (face.listening) Qt.callLater(face.refresh)
+            Component.onCompleted: if (face.listening) Qt.callLater(face.refresh)
+            function refresh(): void {
+                if (!face.listening) return
+                const n = face.bands
                 const out = []
-                if (!root.running || !face.drawing) {
-                    for (let i = 0; i < n; i++) out.push(0)
-                    return out
-                }
                 const pts = cava.points ?? []
                 const ceiling = Math.max(1, cava.normalizationCeiling)
                 const rest = [0.45, 0.8, 0.6, 0.9, 0.5]
@@ -63,7 +83,68 @@ Item {
                     for (let k = from; k < to && k < pts.length; k++) band = Math.max(band, pts[k] ?? 0)
                     out.push(Math.min(1, band / ceiling))
                 }
-                return out
+                // Unchanged bins (especially silence) should not restart animations.
+                if (face.levels.length === n && out.every((v, i) => v === face.levels[i])) return
+                face.levels = out
+            }
+
+            // Follow the audio clock, not the monitor. Retargeting a NumberAnimation on
+            // every sample kept a 240 Hz display presenting four frames per 60 Hz sample.
+            // Sample the same OutCubic response once per input. Only run the tail timer
+            // when the next sample hasn't arrived (a held note, silence or a pause).
+            property var displayed: []
+            property var origin: []
+            property real started: 0
+            property real lastStep: 0
+            readonly property int responseMs: IrisStyle.duration(90)
+            function advance(now: real): void {
+                const t = Math.max(0, Math.min(1, (now - face.started) / Math.max(1, face.responseMs)))
+                face.lastStep = now
+                if (t >= 1 || face.responseMs <= 0) {
+                    face.displayed = face.levels
+                    tail.stop()
+                    return
+                }
+                const mix = 1 - (1 - t) * (1 - t) * (1 - t)
+                const from = face.origin
+                const to = face.levels
+                const values = []
+                for (let i = 0; i < to.length; ++i)
+                    values.push(from[i] + (to[i] - from[i]) * mix)
+                face.displayed = values
+            }
+            onResponseMsChanged: {
+                if (face.responseMs <= 0 && tail.running) {
+                    tail.stop()
+                    face.displayed = face.levels
+                }
+            }
+            onLevelsChanged: {
+                const now = Date.now()
+                if (!face.listening || face.responseMs <= 0 || root.style === "wave"
+                        || face.displayed.length !== face.levels.length) {
+                    tail.stop()
+                    face.displayed = face.levels
+                    face.lastStep = now
+                    return
+                }
+                face.origin = face.displayed
+                // A new attack after a long silence must still ease in.
+                face.started = now - Math.max(1, Math.min(24, now - face.lastStep))
+                face.advance(now)
+                if (face.displayed !== face.levels) {
+                    tail.interval = 24
+                    tail.restart()
+                }
+            }
+            Timer {
+                id: tail
+                repeat: true
+                interval: 24
+                onTriggered: {
+                    interval = 16
+                    face.advance(Date.now())
+                }
             }
 
             // Capsules (centred) and Rise (from the baseline).
@@ -72,7 +153,7 @@ Item {
                 anchors.fill: parent
                 spacing: root.gap
                 Repeater {
-                    model: root.bars
+                    model: root.style === "capsules" || root.style === "rise" ? root.bars : 0
                     Item {
                         id: lane
                         required property int index
@@ -83,8 +164,7 @@ Item {
                             radius: root.style === "rise" ? Math.min(root.unit / 2, root.d) : width / 2
                             color: root.tint
                             y: root.style === "rise" ? lane.height - height : Math.round((lane.height - height) / 2)
-                            height: Math.max(root.unit, (face.levels[lane.index] ?? 0) * lane.height)
-                            Behavior on height { NumberAnimation { duration: IrisStyle.duration(90); easing.type: IrisStyle.feedbackEasing } }
+                            height: Math.max(root.unit, (face.displayed[lane.index] ?? 0) * lane.height)
                         }
                     }
                 }
@@ -103,9 +183,8 @@ Item {
                         height: width
                         radius: IrisStyle.capsule(width)
                         color: root.tint
-                        scale: 0.4 + 0.6 * (face.levels[index] ?? 0)
+                        scale: 0.4 + 0.6 * (face.displayed[index] ?? 0)
                         opacity: 0.55 + 0.45 * (face.levels[index] ?? 0)
-                        Behavior on scale { NumberAnimation { duration: IrisStyle.duration(90); easing.type: IrisStyle.feedbackEasing } }
                     }
                 }
             }
@@ -125,6 +204,7 @@ Item {
                         path: {
                             if (root.style !== "wave") return []
                             const n = face.levels.length
+                            if (n === 0) return [Qt.point(0, face.height / 2), Qt.point(face.width, face.height / 2)]
                             const w = Math.max(1, face.width)
                             const mid = face.height / 2
                             const amp = Math.max(0, mid - root.d)
@@ -163,9 +243,10 @@ Item {
                         id: spoke
                         required property int index
                         readonly property real level: {
-                            const n = face.levels.length
+                            const n = face.displayed.length
+                            if (n === 0) return 0
                             const at = spoke.index / ring.spokes * n
-                            return face.levels[Math.floor(at) % n] ?? 0
+                            return face.displayed[Math.floor(at) % n] ?? 0
                         }
                         width: ring.width
                         height: ring.height
@@ -177,7 +258,6 @@ Item {
                             color: root.tint
                             height: Math.max(width, ring.reach * (0.25 + 0.75 * spoke.level))
                             y: parent.height / 2 - ring.inner - height
-                            Behavior on height { NumberAnimation { duration: IrisStyle.duration(90); easing.type: IrisStyle.feedbackEasing } }
                         }
                     }
                 }

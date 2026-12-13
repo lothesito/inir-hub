@@ -391,7 +391,9 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: root.material === "wallpaper"
+            // Keep the pane throughout warmup and the closing morph. A closed panel
+            // must not hold a wallpaper decoder or its own full-screen blur texture.
+            active: chassis.visible && root.material === "wallpaper"
             sourceComponent: IrisGlassPane {
                 sceneOffset: {
                     void (root.x + root.y + chassis.x + chassis.y + (root.parent?.x ?? 0) + (root.parent?.y ?? 0))

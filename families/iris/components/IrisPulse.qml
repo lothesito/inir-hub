@@ -20,10 +20,18 @@ Item {
     // its FrameAnimation running, or the host window redraws at the display rate for nothing.
     readonly property bool breathing: root.pulsing && root.visible && IrisStyle.motionEnabled
 
-    LiveLayer {
+    // An idle dock dot needs a rectangle, not a host-window callback every frame.
+    Loader {
         anchors.fill: parent
-        live: root.breathing
-        content: mark
+        active: root.visible
+        sourceComponent: root.breathing ? animatedMark : mark
+    }
+    Component {
+        id: animatedMark
+        LiveLayer {
+            live: root.breathing
+            content: mark
+        }
     }
 
     Component {

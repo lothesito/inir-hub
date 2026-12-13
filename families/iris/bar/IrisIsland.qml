@@ -1415,7 +1415,7 @@ Item {
     Timer {
         interval: 1000
         repeat: true
-        running: root.playing && !root.ytMusic && !root.suppressed
+        running: root.visible && !root.suppressed && root.playing && !root.ytMusic
         onTriggered: root.player?.positionChanged()
     }
     Connections {
@@ -1641,7 +1641,7 @@ Item {
             task: satellite.task
             tint: root.artTint
             playing: root.playing
-            mediaProgress: root.trackProgress
+            mediaProgress: face.kind === "media" && face.visible && !root.suppressed ? root.trackProgress : 0
             trayCount: root.trayItems.length
             pressed: bubblePointer.pressed && !bubblePointer.lifting
             hovered: satelliteHover.hovered
@@ -2298,7 +2298,7 @@ Item {
                 IrisVisualizer {
                     visible: !root.nothingLook && RecorderStatus.effectiveAudioMode !== "none"
                     Layout.alignment: Qt.AlignVCenter
-                    running: visible && root.compactMode === "record" && !root.visualExpanded
+                    running: visible && !root.suppressed && root.compactMode === "record" && !root.visualExpanded
                     tint: IrisStyle.danger
                     barHeight: 14 * root.d
                 }
@@ -2487,7 +2487,7 @@ Item {
                 }
                 IrisVisualizer {
                     Layout.alignment: Qt.AlignVCenter
-                    running: visible && root.compactMode === "mic" && !root.visualExpanded
+                    running: visible && !root.suppressed && root.compactMode === "mic" && !root.visualExpanded
                     tint: IrisStyle.identity.green
                     barHeight: 15 * root.d
                 }
@@ -2834,7 +2834,7 @@ Item {
                     tint: root.nothingLook ? IrisStyle.text : IrisStyle.accent
                     progress: 0.22
                     RotationAnimation on rotation {
-                        running: root.compactMode === "drop" && IrisStyle.motionEnabled
+                        running: root.visible && !root.suppressed && root.compactMode === "drop" && IrisStyle.motionEnabled
                         from: 0; to: 360; duration: 2400; loops: Animation.Infinite
                     }
                 }
@@ -2936,7 +2936,7 @@ Item {
                     id: wingVisualizer
                     anchors.centerIn: parent
                     visible: !root.nothingLook
-                    running: wingTrail.visible && visible && root.playing && !root.visualExpanded
+                    running: wingTrail.visible && visible && !root.suppressed && root.playing && !root.visualExpanded
                     tint: IrisStyle.visualizerTint(root.artTint)
                     barHeight: Math.round(root.compactHeight * 0.4)
                 }
@@ -2945,7 +2945,7 @@ Item {
                     visible: root.nothingLook
                     width: root.stripWidth(4)
                     count: 4
-                    value: root.trackProgress
+                    value: visible && !root.suppressed ? root.trackProgress : 0
                     fillColor: root.playing ? IrisStyle.text : IrisStyle.textSecondary
                 }
             }

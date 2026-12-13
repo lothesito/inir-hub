@@ -23,9 +23,10 @@ with tempfile.TemporaryDirectory() as tmp:
     (runtime/'modules').mkdir(parents=True)
     (runtime/'modules/iris').symlink_to(plugin)
     root.mkdir(parents=True)
-    for p in [*base.glob('*.patch'), base/'overlay.py', base/'test_gallery.py']:
+    for p in [*base.glob('*.patch'), base/'overlay.py', base/'test_gallery.py', base/'test_idle.py']:
         shutil.copy(p, root)
-    for name in ['edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml']:
+    for name in ['edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml',
+                 'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml']:
         stock = subprocess.check_output(['/usr/bin/git', 'show', '71212dbceded6525e54ba1fe66fede80228823a8:families/iris/'+name], cwd=repo)
         dest = home/'stock'/name
         dest.parent.mkdir(parents=True, exist_ok=True)

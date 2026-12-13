@@ -15,7 +15,8 @@ BASE = Path(__file__).resolve().parent
 STATE = HOME / '.local/state/iris-lothe'
 PLUGIN = HOME / '.local/share/inir/plugins/iris'
 LINK = HOME / '.config/quickshell/inir/modules/iris'
-FILES = ('edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml')
+FILES = ('edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml',
+         'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml')
 RECORD = STATE / 'current.json'
 
 
@@ -40,7 +41,7 @@ def snapshot(path):
 
 
 def patch(stage):
-    for file in ('10-geometry.patch', '20-cards.patch', '30-clock.patch'):
+    for file in ('10-geometry.patch', '20-cards.patch', '30-clock.patch', '40-idle.patch'):
         cmd = ['git', 'apply', '--no-index', '-p3']
         def fits(*options):
             return subprocess.run([*cmd, '--check', *options, BASE / file],
@@ -53,13 +54,13 @@ def patch(stage):
         subprocess.run([*cmd, BASE / file], cwd=stage, check=True)
 
 
-def install(source, target, before, after, restore=False):
+def install(source, target, before, after, restore=False, previous=None):
     stamp = date.today().strftime('%Y-%m')
     backup = HOME / 'work/_backups' / stamp / 'iris-lothe' / datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     backup.mkdir(parents=True, mode=0o700)
     for name in FILES:
         (backup / name).parent.mkdir(exist_ok=True)
-        (backup / name).write_bytes(before[name])
+        (backup / name).write_bytes((previous or before)[name])
     if RECORD.is_file():
         shutil.copy2(RECORD, backup / RECORD.name)
     if snapshot(target) != before or source.resolve() != PLUGIN:
@@ -120,10 +121,18 @@ def run(mode):
                 return
             subprocess.run([sys.executable, BASE / 'test_gallery.py', stage / 'edit'], check=True, timeout=10,
                            env={**os.environ, 'TMPDIR':tmp})
+            subprocess.run([sys.executable, BASE / 'test_idle.py', stage], check=True, timeout=10,
+                           env={**os.environ, 'TMPDIR':tmp})
             if mode == 'check':
                 print('Cambios compatibles sin instalar.')
                 return
-            install(LINK, PLUGIN, before, after)
+            # Expanding the patch set must still undo the original three edits.
+            previous = before.copy()
+            old = saved.get('files', {})
+            if old and set(old) < set(FILES) and all(digest(before[k]) == v for k, v in old.items()):
+                for key in old:
+                    previous[key] = (Path(saved['backup']) / key).read_bytes()
+            install(LINK, PLUGIN, before, after, previous=previous)
             print('Ajustes de iRiS instalados.')
 
 
