@@ -1,0 +1,75 @@
+diff --git a/families/iris/field/IrisField.qml b/families/iris/field/IrisField.qml
+index b5a2fc1..3e988ef 100644
+--- a/families/iris/field/IrisField.qml
++++ b/families/iris/field/IrisField.qml
+@@ -53,8 +53,10 @@ Item {
+     // joined; its own material is for when it floats. A glass body on a solid band read as two things fitted together.
+     function glassOf(shape: var, depth: int): int {
+         if (!shape) return 0
+-        if (root.framed && root.weldedToFrame(shape, depth ?? 0)) return root.frameGlass
+-        return root.ownGlass(shape)
++        const own = root.ownGlass(shape)
++        // If both materials match, following a chain of joins cannot change the result.
++        if (!root.framed || own === root.frameGlass || !shape.joins) return own
++        return root.weldedToFrame(shape, depth ?? 0) ? root.frameGlass : own
+     }
+     function weldedToFrame(shape: var, depth: int): bool {
+         const list = !shape.joins ? [] : Array.isArray(shape.joins) ? shape.joins : [shape.joins]
+@@ -240,17 +242,15 @@ Item {
+             // The first body that wears a picture (`art`: a layered item or a ShaderEffectSource, `artShow` 0..1,
+             // `artRise`: pixels past the band's inner line it takes to come in).
+             let artAt = -1
+-            const slot = (s, which) => {
+-                const names = !s || !s.joins ? [] : Array.isArray(s.joins) ? s.joins : [s.joins]
+-                const name = names[which]
++            const slot = name => {
+                 if (!name) return 0
+                 if (name === "frame") return root.framed ? -1 : 0
+                 const at = index[name]
+                 return at === undefined ? 0 : at + 1
+             }
+-            for (let i = 0; i < root.capacity; i++) {
++            for (let i = 0; i < n; i++) {
+                 const s = list[i]
+-                if (artAt < 0 && i < n && s?.art) artAt = i
++                if (artAt < 0 && s?.art) artAt = i
+                 geometry.push(s ? Qt.vector4d(s.x + s.width / 2, s.y + s.height / 2, s.width / 2, s.height / 2) : zero)
+                 const c = s ? IrisFrame.cornersOf(s) : null
+                 corners.push(c ? Qt.vector4d(c.tl, c.tr, c.br, c.bl) : zero)
+@@ -261,7 +261,16 @@ Item {
+                 // On a Rin that guesses fillets from the region, a body welded to the frame takes that fillet
+                 // (IrisFrame.rinWeld). A Rin that reads the field (IrisFrame.rinField) draws the field's own.
+                 const weld = s && root.compositorAllowed && !IrisFrame.rinField ? IrisFrame.rinWeld(s, root.sceneOrigin.x, root.sceneOrigin.y, sceneWidth, sceneHeight) : null
+-                link.push(s ? Qt.vector4d(weld ? weld.fuse : Number(s.fuse ?? root.smoothing), slot(s, 0), slot(s, 1), material + (s.paints ? 4 : 0)) : zero)
++                const joins = s?.joins
++                const pair = Array.isArray(joins)
++                link.push(s ? Qt.vector4d(weld ? weld.fuse : Number(s.fuse ?? root.smoothing),
++                    slot(pair ? joins[0] : joins), pair ? slot(joins[1]) : 0, material + (s.paints ? 4 : 0)) : zero)
++            }
++            // Clear unused uniforms without resolving materials or joins for absent bodies.
++            for (let i = n; i < root.capacity; i++) {
++                geometry.push(zero)
++                corners.push(zero)
++                link.push(zero)
+             }
+             const worn = artAt >= 0 ? list[artAt] : null
+             return { count: n, geometry: geometry, corners: corners, link: link, glassy: glassy, art: worn?.art ?? null,
+diff --git a/families/iris/field/IrisGlassSource.qml b/families/iris/field/IrisGlassSource.qml
+index c52ddbf..53064e8 100644
+--- a/families/iris/field/IrisGlassSource.qml
++++ b/families/iris/field/IrisGlassSource.qml
+@@ -16,8 +16,12 @@ Item {
+     width: root.screen?.width ?? 0
+     height: root.screen?.height ?? 0
+     readonly property bool ready: view.ready && root.texture !== null
+-    readonly property bool direct: view.glyphTextureReady && IrisStyle.liquidGlass && IrisStyle.glassBlurAmount === 0
+-        && Wallpapers.desktopSaturation === 0 && Wallpapers.desktopContrast === 0
++    // A mapped scene already has a filtered texture at the lens resolution. Keep the
++    // resampling pass for plain images, whose filtering can differ even at the same size.
++    readonly property bool direct: IrisStyle.liquidGlass && IrisStyle.glassBlurAmount === 0
++        && IrisStyle.glassSaturation === 0 && Wallpapers.desktopSaturation === 0 && Wallpapers.desktopContrast === 0
++        && (view.glyphTextureReady || (view.needsMap && view.mipmapped
++            && view.decodeSize.width === root.kept.width && view.decodeSize.height === root.kept.height))
+     readonly property Item texture: root.direct ? root.clearTexture : frost.item
+     // The same picture before the blur: a body materialises by going from this to the blurred one (`frost`).
+     readonly property Item clearTexture: view.textureItem
