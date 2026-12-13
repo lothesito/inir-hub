@@ -88,7 +88,22 @@ Item {
         Wallpapers.desktopContrast = 0
         IrisStyle.liquidGlass = false
         direct(false)
+        IrisStyle.glassBlurMax = 48
+        for (const level of [0.25, 0.5, 0.6, 1, 0.35, 0.2, 0]) {
+            IrisStyle.glassBlurAmount = level
+            const fx = source.texture
+            const expected = level === 0 || level >= 0.6 ? 48 : level <= 0.3 ? 16 : 32
+            check(fx.blurMax === expected && fx.blurEnabled === (level > 0), "blur levels "+level)
+            check(Math.abs(fx.blur * fx.blurMax - level * 48) < 0.00001, "radius "+level)
+        }
         IrisStyle.liquidGlass = true
+        IrisStyle.glassBlurAmount = 1
+        for (const max of [4, 8, 13, 30, 48, 64]) {
+            IrisStyle.glassBlurMax = max
+            check(source.texture.blurMax === max && source.texture.blur === 1, "liquid radius "+max)
+        }
+        IrisStyle.glassBlurAmount = 0
+        IrisStyle.glassBlurMax = 2
         view.needsMap = false
         view.glyphTextureReady = true
         direct(true)

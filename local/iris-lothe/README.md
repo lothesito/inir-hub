@@ -57,6 +57,7 @@ Ejecuta estos comandos desde esta carpeta. Necesitas `qml6`, el entorno de Qt de
 python3 test_gallery.py
 python3 test_idle.py
 python3 test_glass.py
+python3 test_blur.py
 python3 test_overlay.py
 python3 test_update.py
 ```
@@ -88,3 +89,16 @@ Debe tener la resolución exacta y los niveles de detalle que necesita la lente.
 `test_glass.py` comprueba la selección de textura, el color, las uniones y la retirada de piezas.
 Usa los dos archivos QML del parche con un fondo y estilos simulados. No mide la GPU.
 El instalador repite esta prueba antes de aplicar cambios y conserva la copia oficial para restaurarla.
+
+## Desenfoque
+
+El parche `60-blur.patch` ajusta las capas que Qt prepara al crear el vidrio de fondo.
+Con el control de iRiS entre el 20 % y el 30 %, prepara tres niveles. Del 35 % al 55 %, prepara cuatro.
+Desde el 60 % mantiene los cinco niveles originales. El radio efectivo se conserva.
+Al bajar la intensidad, Qt puede mantener capas creadas antes. Liquid conserva su propio radio.
+
+Los widgets que dibujan su propia superficie cargan solo la lente Liquid o el desenfoque normal.
+Los widgets sin sombra de texto omiten su efecto hasta que lo necesitan.
+
+`test_glass.py` comprueba los radios y los cambios de intensidad.
+`test_blur.py` ejecuta las secciones del widget que eligen el efecto y la sombra, con una lente simulada.

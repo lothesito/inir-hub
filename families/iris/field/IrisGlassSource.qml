@@ -59,8 +59,12 @@ Item {
             source: root.clearTexture
             autoPaddingEnabled: false
             blurEnabled: IrisStyle.glassBlurAmount > 0
-            blur: IrisStyle.glassBlurAmount
-            blurMax: IrisStyle.glassBlurMax
+            // MultiEffect sizes its blur chain by blurMax, but mixes the levels by blur * blurMax.
+            // With no padding, drop only zero-weight levels. Keep Liquid's own radius unchanged.
+            readonly property real radiusPx: Math.fround(IrisStyle.glassBlurAmount) * IrisStyle.glassBlurMax
+            blurMax: IrisStyle.liquidGlass || !blurEnabled || IrisStyle.glassBlurMax !== 48 ? IrisStyle.glassBlurMax
+                : radiusPx <= 15 ? 16 : radiusPx <= 28 ? 32 : 48
+            blur: blurMax === IrisStyle.glassBlurMax ? IrisStyle.glassBlurAmount : radiusPx / blurMax
             saturation: Math.max(-1, Math.min(1, IrisStyle.glassSaturation + Wallpapers.desktopSaturation))
             contrast: Wallpapers.desktopContrast
         }

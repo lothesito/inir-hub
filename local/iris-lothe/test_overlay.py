@@ -9,7 +9,7 @@ base = Path(__file__).resolve().parent
 src = base.parents[1]
 names = ('edit/IrisEditBar.qml', 'edit/IrisThemeCard.qml', 'bar/IrisIsland.qml',
          'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml',
-         'field/IrisField.qml', 'field/IrisGlassSource.qml')
+         'field/IrisField.qml', 'field/IrisGlassSource.qml', 'widgets/IrisWidgetFace.qml')
 with tempfile.TemporaryDirectory() as root:
     home = Path(root)
     plugin = home / '.local/share/inir/plugins/iris'
@@ -70,11 +70,12 @@ with tempfile.TemporaryDirectory() as root:
     assert snapshot() == current
     print('PASS no overwrite of edits on restore')
 
-    # Undo the full history after upgrading either previous installation in place.
+    # Undo the full history after upgrading a previous installation in place.
     import hashlib
     import json
     initial = ('10-geometry.patch', '20-cards.patch', '30-clock.patch')
-    for old_files, patches in ((names[:3], initial), (names[:6], (*initial, '40-idle.patch'))):
+    idle = (*initial, '40-idle.patch')
+    for old_files, patches in ((names[:3], initial), (names[:6], idle), (names[:8], (*idle, '50-glass.patch'))):
         deploy(stock)
         for patch in patches:
             subprocess.run(['git', 'apply', '-p3', '--no-index', base/patch], cwd=plugin, check=True)
