@@ -114,3 +114,13 @@ El marco elige la misma zona libre sin crear cuatro objetos temporales por inter
 `test_glass.py` cuenta las lecturas durante el movimiento y comprueba los cambios de tamaño del grupo.
 Si todos los archivos instalados coinciden con el registro, el instalador prueba cada actualización sobre la copia original.
 `test_overlay.py` comprueba que al deshacer el cambio se recuperan los archivos oficiales.
+
+## Centro de control
+
+El parche `70-controls.patch` crea las listas de audio, pantalla, sistema, Wi-Fi y Bluetooth al abrirlas por primera vez.
+Cada lista conserva su estado mientras exista el panel. El brillo se consulta solo si está disponible en los controles visibles.
+El reproductor conserva los botones del diseño visible y cambia el icono de pausa sin reconstruirlos.
+La ficha omite las consultas periódicas de posición porque carece de línea de tiempo.
+
+`test_controls.py` ejecuta los fragmentos QML del panel con servicios y listas simulados.
+Comprueba la primera apertura, el cambio de lista, la edición, los controles de reproducción y el temporizador de brillo.
