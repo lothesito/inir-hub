@@ -11,6 +11,7 @@ repo = base.parents[1]
 
 def executable(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
+    assert path.resolve().is_relative_to(home.resolve()) and not path.is_symlink()
     path.write_text('#!/usr/bin/bash\nset -eu\n' + text)
     path.chmod(0o700)
 
@@ -24,13 +25,14 @@ with tempfile.TemporaryDirectory() as tmp:
     (runtime/'modules/iris').symlink_to(plugin)
     root.mkdir(parents=True)
     for p in [*base.glob('*.patch'), base/'overlay.py', base/'test_gallery.py', base/'test_idle.py', base/'test_glass.py',
-              base/'test_blur.py', base/'test_controls.py', base/'test_open.py', base/'test_icons.py', base/'test_vitals.py']:
+              base/'test_blur.py', base/'test_controls.py', base/'test_open.py', base/'test_icons.py', base/'test_vitals.py',
+              base/'test_workspaces.py']:
         shutil.copy(p, root)
     for name in ['edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml',
                  'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml',
                  'field/IrisField.qml', 'field/IrisGlassSource.qml', 'widgets/IrisWidgetFace.qml',
                  'control/IrisQuickPanel.qml', 'control/IrisControlGrid.qml', 'pieces/IrisPieces.qml',
-                 'edit/IrisThemeStage.qml', 'components/IrisBubbleFace.qml']:
+                 'edit/IrisThemeStage.qml', 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml']:
         stock = subprocess.check_output(['/usr/bin/git', 'show', 'edfd44bcd7a6761308c28aaae3155e9fa5177c11:families/iris/'+name], cwd=repo)
         dest = home/'stock'/name
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -50,7 +52,10 @@ case "$1" in
     *) exit 9 ;;
 esac
 ''')
+    # The workspace test uses the real offscreen renderer. Only stub desktop IPC.
+    (rt/'renderer').symlink_to(Path.home()/'.local/share/inir/runtime/current/bin/qs')
     executable(rt/'bin/qs', '''
+if [[ "$1" == --no-color ]]; then exec "$(dirname "$0")/../renderer" "$@"; fi
 if [[ "$*" == *"lock status" ]]; then echo "$LOCK"; else echo "$*" >>"$HOME/ipc"; fi
 ''')
     executable(plugin.parents[1]/'cli/inir', '''
