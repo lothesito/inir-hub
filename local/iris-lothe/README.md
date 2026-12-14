@@ -203,3 +203,20 @@ El cálculo descarta una pareja si la separación horizontal o vertical ya super
 Mantiene el orden de las formas y la primera coincidencia en caso de empate.
 
 `python3 test_joins.py` comprueba el cálculo en Quickshell con avisos, uniones múltiples, distancias límite y formas superpuestas.
+
+### Procesos auxiliares de iNiR
+
+El parche opcional `150-sensors.patch` afecta a servicios compartidos de iNiR 3.2.1, fuera del catálogo del Hub.
+Si detecta una única tarjeta gráfica NVIDIA principal, reutiliza `nvidia-smi` con el intervalo configurado.
+Detiene el proceso al apagar la medición o cambiar el intervalo. Si falla o deja de responder, recupera la consulta individual.
+Los equipos con varias tarjetas conservan la consulta original.
+
+Para la cámara, iNiR usa la ruta que ya conoce para ejecutar `camera-snapshot`.
+Conserva el control cada cinco segundos, los avisos al conectar dispositivos y la alternativa para instalaciones antiguas.
+La prueba `python3 test_sensors.py` simula las lecturas y los fallos en una sesión temporal sin pantalla.
+
+El instalador comprueba por separado el contenido y la entrada de cada archivo en `.inir-manifest`.
+Omite las versiones desconocidas y las ediciones locales. El estado 0 admite esas omisiones.
+El temporizador restaura los originales antes de ejecutar el instalador oficial. Si este falla, intenta recuperar los ajustes compatibles.
+El repositorio oficial y el manifiesto quedan intactos. Para una actualización manual, ejecuta primero
+`python3 ~/.local/share/iris-lothe/overlay.py restore-sensors`. El próximo inicio vuelve a aplicar los cambios compatibles.

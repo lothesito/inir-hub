@@ -1,4 +1,4 @@
-"""Replay only local iRiS UI edits on top of a complete, installed Hub release."""
+"""Apply local iRiS changes and version-checked iNiR sensor patches."""
 from datetime import date, datetime
 import fcntl
 import hashlib
@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+import sensors
 
 HOME = Path.home()
 BASE = Path(__file__).resolve().parent
@@ -129,19 +131,23 @@ def run(mode):
         if mode == 'apply' and (STATE / 'disabled').exists():
             print('Ajustes locales en pausa.')
             return
+        if mode == 'restore-sensors':
+            return sensors.sync('restore', atomic)
         paths = installed()
         before = read_files(paths)
         saved = json.loads(RECORD.read_text()) if RECORD.is_file() else {}
         old = saved.get('files', {})
         hashes = {k: digest(v) for k, v in before.items()}
         if mode == 'status':
-            return 0 if old == hashes else 3
+            return sensors.sync(mode, atomic) if old == hashes else 3
         if mode == 'restore':
             if not saved:
-                return
+                return sensors.sync(mode, atomic)
             if hashes != old:
                 raise RuntimeError('El Hub o el usuario ya cambió los archivos. No se sobrescriben.')
-            install(paths, before, snapshot(Path(saved['backup']), paths), restore=True)
+            sources = snapshot(Path(saved['backup']), paths)
+            sensors.sync(mode, atomic)
+            install(paths, before, sources, restore=True)
             return
         with tempfile.TemporaryDirectory(dir=STATE) as tmp:
             stage = Path(tmp)
@@ -158,7 +164,7 @@ def run(mode):
             after = snapshot(stage, paths)
             if before == after and old == hashes:
                 print('iRiS ya contiene los ajustes.')
-                return
+                return sensors.sync(mode, atomic)
             subprocess.run([sys.executable, BASE / 'test_gallery.py', stage / 'edit'], check=True, timeout=10,
                            env={**os.environ, 'TMPDIR':tmp})
             tests = ('test_idle.py', 'test_glass.py', 'test_blur.py', 'test_controls.py', 'test_open.py', 'test_icons.py')
@@ -171,13 +177,15 @@ def run(mode):
                 subprocess.run([sys.executable, BASE / 'test_icons.py', stage / LANES], check=True, timeout=10,
                                env={**os.environ, 'TMPDIR':tmp})
             if mode == 'check':
+                sensors.sync(mode, atomic)
                 print('Cambios compatibles sin instalar.')
                 return
             install(paths, before, after, previous=previous)
+            sensors.sync(mode, atomic)
             print('Ajustes de iRiS instalados.')
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2 or sys.argv[1] not in ('check', 'apply', 'restore', 'status'):
-        sys.exit('overlay.py {check|apply|restore|status}')
+    if len(sys.argv) != 2 or sys.argv[1] not in ('check', 'apply', 'restore', 'status', 'restore-sensors'):
+        sys.exit('overlay.py {check|apply|restore|status|restore-sensors}')
     sys.exit(run(sys.argv[1]))
