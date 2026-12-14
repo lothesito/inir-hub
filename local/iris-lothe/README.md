@@ -71,6 +71,7 @@ python3 test_blur.py
 python3 test_controls.py
 python3 test_open.py
 python3 test_icons.py
+python3 test_vitals.py
 python3 test_overlay.py
 python3 test_update.py
 ```
@@ -156,3 +157,13 @@ Conserva hasta 64 resultados en memoria. Los descarta cuando cambia el catálogo
 
 Si el catálogo no encuentra nada, iRiS usa el icono genérico sin repetir la búsqueda en el servicio de temas.
 La primera búsqueda de una aplicación desconocida aún puede tardar. `python3 test_icons.py` comprueba la reutilización, los cambios de catálogo y tema, y el límite de memoria.
+
+### Indicador de CPU en la barra
+
+En iRiS 2.33.177, `100-vitals.patch` conserva la lectura numérica y la duración de la animación.
+El arco solo se redibuja cuando la punta recorre al menos 0,4 píxeles según Qt o llega al valor final.
+El umbral tiene en cuenta el radio del arco y la escala que Qt indica para la pantalla.
+El ajuste solo afecta al indicador de CPU de dos filas.
+
+`python3 test_vitals.py` prueba los cambios pequeños y grandes, una lectura nueva durante la animación y el valor final.
+También comprueba el indicador oculto y el modo sin animaciones.

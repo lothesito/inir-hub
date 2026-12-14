@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory() as root:
     # Replace all files as the Hub does, leaving a stale record from the old layout.
     deploy(stock)
     run('apply')
-    names += ('edit/IrisThemeStage.qml',)
+    names += ('edit/IrisThemeStage.qml', 'components/IrisBubbleFace.qml')
     stock = {name: subprocess.check_output(['git', 'show',
         'edfd44bcd7a6761308c28aaae3155e9fa5177c11:families/iris/'+name], cwd=src) for name in names}
     expected = {name: (src / 'families/iris' / name).read_bytes() for name in names}
@@ -128,3 +128,18 @@ with tempfile.TemporaryDirectory() as root:
     run('restore')
     assert snapshot() == stock
     print('PASS 2.33.170 to 2.33.177 / repeat / restore exact new originals')
+
+    # Add the dial to an already patched 2.33.177 install. Its original is still on disk.
+    previous = names[:-1]
+    deploy({name: expected[name] for name in previous})
+    for name in previous:
+        (backup/name).parent.mkdir(parents=True, exist_ok=True)
+        (backup/name).write_bytes(stock[name])
+    record.write_text(json.dumps(dict(backup=str(backup), files={
+        name: hashlib.sha256(expected[name]).hexdigest() for name in previous})))
+    run('apply')
+    assert snapshot() == expected
+    run('status')
+    run('restore')
+    assert snapshot() == stock
+    print('PASS existing 2.33.177 installation to CPU dial / restore exact originals')
