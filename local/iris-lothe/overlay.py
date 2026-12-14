@@ -71,7 +71,8 @@ def patch(stage):
         # The native lens already loads only its chosen effect. Keep that implementation.
         patches = ('177-gallery.patch', '40-idle.patch', '177-island.patch', '50-glass.patch',
                    '177-blur.patch', '70-controls.patch', '90-icons.patch', '100-vitals.patch',
-                   '110-workspaces.patch', '120-dock.patch', '130-joins.patch', '170-playback.patch')
+                   '110-workspaces.patch', '120-dock.patch', '130-joins.patch', '170-playback.patch',
+                   '180-camera.patch')
     else:
         patches = ('10-geometry.patch', '20-cards.patch', '30-clock.patch', '40-idle.patch',
                    '50-glass.patch', '60-blur.patch', '70-controls.patch', '80-clock-open.patch',

@@ -1,0 +1,145 @@
+diff --git a/families/iris/bar/IrisIsland.qml b/families/iris/bar/IrisIsland.qml
+index a4f161d..57ec3ab 100644
+--- a/families/iris/bar/IrisIsland.qml
++++ b/families/iris/bar/IrisIsland.qml
+@@ -2574,7 +2574,7 @@ Item {
+                     font.pixelSize: IrisStyle.typeBody * root.clockScale
+                     font.weight: IrisStyle.weight(Font.DemiBold)
+                 }
+-                RecordDot { Layout.alignment: Qt.AlignVCenter; color: IrisStyle.identity.green }
++                RecordDot { Layout.alignment: Qt.AlignVCenter; color: IrisStyle.identity.green; samplePulse: true }
+                 PrivacyMarks { Layout.alignment: Qt.AlignVCenter; spelled: false; represented: "camera" }
+             }
+
+@@ -2611,7 +2611,13 @@ Item {
+                     separatorColor: root.clockAccent
+                     opacity: clockFlight.hides(clusterClock) ? 0 : 1
+                 }
+-                PrivacyMarks { Layout.alignment: Qt.AlignVCenter; spelled: true }
++                PrivacyMarks {
++                    Layout.alignment: Qt.AlignVCenter
++                    spelled: true
++                    // While the camera owns the island, the hidden clock need not
++                    // grow a duplicate dot and then chase its shrinking width on return.
++                    represented: !clockRow.visible && root.compactMode === "camera" ? "camera" : ""
++                }
+                 Item { Layout.fillWidth: true }
+             }
+
+@@ -3360,11 +3366,34 @@ Item {
+             // Incubated: the chassis spring still waits for Loader.Ready, so nothing moves before the page exists.
+             // Keep only the built-in clock page ready on the focused island. At rest it is invisible
+             // and disabled. A new interaction still gets the normal eight-second cache for other pages.
+-            readonly property bool keepClock: GlobalStates.deferredPanelsReady && !GlobalStates.screenLocked
+-                && !root.dashboardMode && root.focusedOutput && root.visible && !root.suppressed && !root.editingDesktop
+-                && IrisStyle.cluster && root.layout === "island" && root.design === "halo"
+-                && root.tapPage === "desktop" && IrisDesign.skin("islandDesktop").length === 0
+-            active: root.expanded || details.opacity > 0.004 || details.warm || details.keepClock
++            readonly property string clockTarget: {
++                if (!GlobalStates.deferredPanelsReady || GlobalStates.screenLocked || root.dashboardMode
++                    || !root.focusedOutput || !root.visible || root.suppressed || root.editingDesktop
++                    || !IrisStyle.cluster || root.layout !== "island" || root.design !== "halo"
++                    || IrisDesign.skin("islandDesktop").length > 0) return ""
++                if (root.tapPage === "desktop") return "desktop"
++                return root.cameraTile ? "camera" : ""
++            }
++            // A brief camera notification used to tear down and rebuild the hidden
++            // desktop on every poll. Retain an existing preload for one cache period.
++            property bool keepClock: false
++            onClockTargetChanged: {
++                if (details.clockTarget === "camera" && details.keepClock) {
++                    clockExpiry.restart()
++                } else {
++                    clockExpiry.stop()
++                    details.keepClock = details.clockTarget === "desktop"
++                }
++            }
++            Timer {
++                id: clockExpiry
++                interval: pageWarmth.interval
++                onTriggered: details.keepClock = false
++            }
++            // Expiry must not briefly load the activity page as the parent unloads.
++            readonly property bool requested: root.expanded || details.opacity > 0.004 || details.warm
++            readonly property bool parked: details.keepClock && !details.requested
++            active: details.requested || details.keepClock
+             asynchronous: true
+             property bool warm: false
+             property bool keepControls: false
+@@ -3653,7 +3682,7 @@ Item {
+                             id: activityLoader
+                             Layout.fillWidth: true
+                             Layout.preferredHeight: item?.implicitHeight ?? 0
+-                            active: activityPage.resident
++                            active: activityPage.resident && details.requested
+                             asynchronous: !activityPage.current
+                             // A Design may set the running jobs its own way (`islandActivity`, on the same services).
+                             readonly property string designUrl: IrisDesign.skin("islandActivity")
+@@ -3676,7 +3705,7 @@ Item {
+                             id: desktopLoader
+                             Layout.fillWidth: true
+                             Layout.preferredHeight: item?.implicitHeight ?? 0
+-                            active: desktopPage.resident
++                            active: desktopPage.resident || details.parked
+                             asynchronous: !desktopPage.current || (details.keepClock && !root.expanded)
+                             // A Design may print the page its own way (`islandDesktop`, on the same blocks in the same
+                             // order); while the blocks are being arranged the engine's page stands in to be arranged.
+@@ -3748,7 +3777,20 @@ Item {
+                         }
+
+                         Repeater {
+-                            model: root.navEntries
++                            id: navRepeater
++                            // Build once during preload. Hidden camera alerts must not
++                            // recreate every button, but hover or open needs the latest list.
++                            readonly property var entries: root.navEntries
++                            model: []
++                            function refresh(): void {
++                                if (!navRepeater.interactive && navRepeater.count > 0) return
++                                if (navRepeater.model !== navRepeater.entries
++                                    && JSON.stringify(navRepeater.model) !== JSON.stringify(navRepeater.entries))
++                                    navRepeater.model = navRepeater.entries
++                            }
++                            onEntriesChanged: navRepeater.refresh()
++                            readonly property bool interactive: details.requested
++                            onInteractiveChanged: if (navRepeater.interactive) navRepeater.refresh()
+                             delegate: Item {
+                                 id: navSlot
+                                 required property var modelData
+diff --git a/families/iris/components/IrisPulse.qml b/families/iris/components/IrisPulse.qml
+index 962b1eb..3de908c 100644
+--- a/families/iris/components/IrisPulse.qml
++++ b/families/iris/components/IrisPulse.qml
+@@ -16,8 +16,9 @@ Item {
+     property color borderColor: "transparent"
+     property bool pulsing: true
+     property int halfPeriod: 700
++    property bool samplePulse: false
+     // `visible` is effective visibility: a hidden mark (nothing recording, a Dock dot of a closed app) must not keep
+-    // its FrameAnimation running, or the host window redraws at the display rate for nothing.
++    // a pulse running, or the host window redraws at the display rate for nothing.
+     readonly property bool breathing: root.pulsing && root.visible && IrisStyle.motionEnabled
+
+     // An idle dock dot needs a rectangle, not a host-window callback every frame.
+@@ -48,10 +49,19 @@ Item {
+                 return 0.675 + 0.325 * Math.cos(2 * Math.PI * (Date.now() % (2 * root.halfPeriod)) / (2 * root.halfPeriod))
+             }
+             opacity: 1
++            readonly property bool ticking: face.drawing && root.breathing
++            onTickingChanged: face.opacity = face.ticking ? face.level() : 1
+             FrameAnimation {
+-                running: face.drawing && root.breathing
++                running: face.ticking && !root.samplePulse
++                onTriggered: face.opacity = face.level()
++            }
++            // A small activity mark can repaint the entire chassis until LiveLayer
++            // detaches. Sample the same wall-clock pulse, including during handoff.
++            Timer {
++                running: face.ticking && root.samplePulse
++                interval: 16
++                repeat: true
+                 onTriggered: face.opacity = face.level()
+-                onRunningChanged: face.opacity = running ? face.level() : 1
+             }
+         }
+     }

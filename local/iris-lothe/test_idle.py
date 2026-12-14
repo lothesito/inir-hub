@@ -49,13 +49,14 @@ Window {
     property int step: 0
     property int changes: 0
     property int displayChanges: 0
+    property int pulses: 0
     property real since: 0
     Item { id: chassis; visible: false }
     Loader { id: glass; active: @GATE@; sourceComponent: Item {} }
     Item {
         id: host; visible: false
         IrisVisualizer {id: viz; running: true; width: implicitWidth; height: implicitHeight}
-        IrisPulse {id: pulse; width: 8; height: 8; pulsing: false}
+        IrisPulse {id: pulse; width: 8; height: 8; pulsing: false; @SAMPLE@}
     }
     function test(ok, name) {
         if (!ok) { console.error("FAIL", step, name); Qt.exit(1); throw new Error(name) }
@@ -101,6 +102,7 @@ Window {
                 break
             case 2:
                 root.test(root.layer(pulse).item.drawing, "pulse")
+                root.layer(pulse).item.opacityChanged.connect(() => { root.pulses++ })
                 root.test(root.changes === 1 && JSON.stringify(root.signal().levels) === "[0.1,0.2,0.3,0.4,0.5]", "single update")
                 root.samples().points = [10,20,30,40,50,60,70,80,90,100]
                 break
@@ -110,10 +112,18 @@ Window {
                 break
             case 4:
                 root.test(!glass.item && root.signal().levels.length === 2,"resize")
+                const dot = root.layer(pulse).item
+                root.test(root.pulses > 0 && dot.opacity >= 0.35 && dot.opacity <= 1, "pulse range")
+                dot.drawing = false
+                root.test(dot.opacity === 1, "stop former surface")
+                root.pulses = 0
                 viz.style = "wave"; root.signal().drawing = false
                 break
             case 5:
                 root.test(!root.samples().active && !root.signal().levels.length, "handoff")
+                root.test(root.pulses === 0, "inactive pulse sleeps")
+                root.layer(pulse).item.drawing = true
+                root.test(Math.abs(root.layer(pulse).item.opacity - root.layer(pulse).item.level()) < 0.02, "resume in phase")
                 viz.running = false; pulse.pulsing = false
                 break
             case 6:
@@ -147,10 +157,12 @@ Window {
                 const first = root.signal().children[1].children[0].children[0]
                 root.test(first.height === viz.height && first.y === 0, "rise geometry")
                 IrisStyle.motionEnabled = false
+                pulse.pulsing = true
                 viz.style = "ring"
                 root.samples().points = [0,100]
                 break
             case 11:
+                root.test(!root.layer(pulse).drawing && root.layer(pulse).opacity === 1, "motion disabled")
                 root.test(JSON.stringify(root.signal().displayed) === "[0,1]", "no animation")
                 root.checkBands(5, [], 100, [0.45,0.8,0.6,0.9,0.5])
                 root.checkBands(5, [20,80], 100, [0.2,0.2,0.2,0.8,0.8])
@@ -179,6 +191,8 @@ Window {
     }
 }
 """
+camera = (family/'bar/IrisIsland.qml').read_text().split('id: cameraRow', 1)[-1].split('id: clockRow', 1)[0]
+app = app.replace('@SAMPLE@', 'samplePulse: true' if 'samplePulse: true' in camera else '')
 with tempfile.TemporaryDirectory() as folder:
     tmp=Path(folder)
     for name in ('IrisPulse','IrisVisualizer'):

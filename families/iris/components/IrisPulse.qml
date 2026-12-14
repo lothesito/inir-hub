@@ -16,8 +16,9 @@ Item {
     property color borderColor: "transparent"
     property bool pulsing: true
     property int halfPeriod: 700
+    property bool samplePulse: false
     // `visible` is effective visibility: a hidden mark (nothing recording, a Dock dot of a closed app) must not keep
-    // its FrameAnimation running, or the host window redraws at the display rate for nothing.
+    // a pulse running, or the host window redraws at the display rate for nothing.
     readonly property bool breathing: root.pulsing && root.visible && IrisStyle.motionEnabled
 
     // An idle dock dot needs a rectangle, not a host-window callback every frame.
@@ -48,10 +49,19 @@ Item {
                 return 0.675 + 0.325 * Math.cos(2 * Math.PI * (Date.now() % (2 * root.halfPeriod)) / (2 * root.halfPeriod))
             }
             opacity: 1
+            readonly property bool ticking: face.drawing && root.breathing
+            onTickingChanged: face.opacity = face.ticking ? face.level() : 1
             FrameAnimation {
-                running: face.drawing && root.breathing
+                running: face.ticking && !root.samplePulse
                 onTriggered: face.opacity = face.level()
-                onRunningChanged: face.opacity = running ? face.level() : 1
+            }
+            // A small activity mark can repaint the entire chassis until LiveLayer
+            // detaches. Sample the same wall-clock pulse, including during handoff.
+            Timer {
+                running: face.ticking && root.samplePulse
+                interval: 16
+                repeat: true
+                onTriggered: face.opacity = face.level()
             }
         }
     }
