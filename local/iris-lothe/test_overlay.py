@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory() as root:
     # Replace all files as the Hub does, leaving a stale record from the old layout.
     deploy(stock)
     run('apply')
-    names += ('edit/IrisThemeStage.qml', 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml')
+    names += ('edit/IrisThemeStage.qml', 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml', 'dock/IrisDock.qml')
     stock = {name: subprocess.check_output(['git', 'show',
         'edfd44bcd7a6761308c28aaae3155e9fa5177c11:families/iris/'+name], cwd=src) for name in names}
     expected = {name: (src / 'families/iris' / name).read_bytes() for name in names}
@@ -129,8 +129,8 @@ with tempfile.TemporaryDirectory() as root:
     assert snapshot() == stock
     print('PASS 2.33.170 to 2.33.177 / repeat / restore exact new originals')
 
-    # Upgrading either 2.33.177 overlay must keep the originals of newly tracked files too.
-    for previous in (names[:-2], names[:-1]):
+    # Upgrading any prior 2.33.177 overlay must keep the originals of newly tracked files too.
+    for previous in (names[:-3], names[:-2], names[:-1]):
         deploy({name: expected[name] for name in previous})
         for name in previous:
             (backup/name).parent.mkdir(parents=True, exist_ok=True)

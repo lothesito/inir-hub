@@ -22,7 +22,7 @@ FILES = ('edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml',
 # The Hub moved the wallpaper preview into a separate component in 2.33.177.
 STAGE = 'edit/IrisThemeStage.qml'
 if (PLUGIN / STAGE).is_file():
-    FILES += (STAGE, 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml')
+    FILES += (STAGE, 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml', 'dock/IrisDock.qml')
 RECORD = STATE / 'current.json'
 
 
@@ -51,7 +51,7 @@ def patch(stage):
         # The native lens already loads only its chosen effect. Keep that implementation.
         patches = ('177-gallery.patch', '40-idle.patch', '177-island.patch', '50-glass.patch',
                    '177-blur.patch', '70-controls.patch', '90-icons.patch', '100-vitals.patch',
-                   '110-workspaces.patch')
+                   '110-workspaces.patch', '120-dock.patch')
     else:
         patches = ('10-geometry.patch', '20-cards.patch', '30-clock.patch', '40-idle.patch',
                    '50-glass.patch', '60-blur.patch', '70-controls.patch', '80-clock-open.patch',
@@ -145,7 +145,7 @@ def run(mode):
                            env={**os.environ, 'TMPDIR':tmp})
             tests = ('test_idle.py', 'test_glass.py', 'test_blur.py', 'test_controls.py', 'test_open.py', 'test_icons.py')
             if (stage / STAGE).is_file():
-                tests += ('test_vitals.py', 'test_workspaces.py')
+                tests += ('test_vitals.py', 'test_workspaces.py', 'test_dock.py')
             for test in tests:
                 subprocess.run([sys.executable, BASE / test, stage], check=True, timeout=10,
                                env={**os.environ, 'TMPDIR':tmp})

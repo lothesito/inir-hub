@@ -1014,9 +1014,17 @@ Item {
                                                 : (appSlot.focused ? IrisStyle.textSecondary : IrisStyle.textTertiary)
                                             borderWidth: indicators.minimizedOnly ? Math.max(1, Math.round(1.2 * root.d)) : 0
                                             borderColor: IrisStyle.textSecondary
-                                            Behavior on along { NumberAnimation { duration: IrisStyle.morphDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: IrisStyle.morphCurve } }
-                                            Behavior on color { ColorAnimation { duration: IrisStyle.duration(140); easing.type: IrisStyle.feedbackEasing } }
-                                            pulsing: indicators.urgent
+                                            // Keep hidden marks up to date without animating the entire chassis.
+                                            // The dock stays opaque through its slide, including the last visible frame.
+                                            Behavior on along {
+                                                enabled: dock.opacity > 0
+                                                NumberAnimation { duration: IrisStyle.morphDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: IrisStyle.morphCurve }
+                                            }
+                                            Behavior on color {
+                                                enabled: dock.opacity > 0
+                                                ColorAnimation { duration: IrisStyle.duration(140); easing.type: IrisStyle.feedbackEasing }
+                                            }
+                                            pulsing: indicators.urgent && dock.opacity > 0
                                             halfPeriod: 650
                                         }
                                     }
