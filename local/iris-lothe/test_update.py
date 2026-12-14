@@ -1,9 +1,10 @@
 """Run the timer's actual script against an isolated HOME. Stub only remote, installer and IPC."""
-import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+
+from sensors import HASHES, digest
 
 base = Path(__file__).resolve().parent
 repo = base.parents[1]
@@ -24,7 +25,25 @@ with tempfile.TemporaryDirectory() as tmp:
     (runtime/'modules').mkdir(parents=True)
     (runtime/'modules/iris').symlink_to(plugin)
     root.mkdir(parents=True)
-    for p in [*base.glob('*.patch'), base/'overlay.py', base/'test_gallery.py', base/'test_idle.py', base/'test_glass.py',
+    # The personal overlay is optional. Use the unmodified checkout only as a fixture.
+    official = Path.home()/'.local/share/iris-lothe/official'
+    have_sensors = all((official/name).is_file() and digest((official/name).read_bytes()) == original
+                       for name, (original, _) in HASHES.items())
+    if have_sensors:
+        (runtime/'services').mkdir()
+        (runtime/'.inir-manifest').write_text(''.join(f'{name}:{pair[0]}\n' for name, pair in HASHES.items()))
+        for name in HASHES:
+            shutil.copyfile(official/name, runtime/name)
+        shutil.copytree(runtime/'services', home/'stock-services')
+    else:
+        print('SKIP sensor integration (no matching official checkout)')
+
+    def check_sensors(patched):
+        if have_sensors:
+            for name, pair in HASHES.items():
+                assert digest((runtime/name).read_bytes()) == pair[int(patched)], name
+
+    for p in [*base.glob('*.patch'), base/'overlay.py', base/'sensors.py', base/'test_gallery.py', base/'test_idle.py', base/'test_glass.py',
               base/'test_blur.py', base/'test_controls.py', base/'test_open.py', base/'test_icons.py', base/'test_vitals.py',
               base/'test_workspaces.py', base/'test_dock.py', base/'test_joins.py']:
         shutil.copy(p, root)
@@ -67,6 +86,13 @@ fi
 echo '{"ok":true,"sources":[{"source":"https://inir.space/hub/index.json","count":1}],"items":[{"id":"iris","compatible":true,"update":'\"$flag\"'}]}'
 ''')
     executable(root/'official/setup', r'''
+if [[ -d "$HOME/stock-services" ]]; then
+    diff -r "$HOME/stock-services" "$HOME/.config/quickshell/inir/services"
+fi
+if [[ -f "$HOME/simulate-failure" ]]; then
+    touch "$HOME/failed-in-setup"
+    exit 1
+fi
 echo "$*" >>"$HOME/installations"
 cp -a "$HOME/stock/." "$HOME/.local/share/inir/plugins/iris/"
 echo '{"installMode":"repo-copy","commit":"1234567"}' >"$HOME/.config/quickshell/inir/version.json"
@@ -86,12 +112,22 @@ rm -f "$HOME/pending"
     run()
     assert (home/'installations').read_text().splitlines() == ['update -y --local --skip-deps']
     print('PASS lock / engine upgrade / repeat skips setup')
+    check_sensors(True)
+    if have_sensors:
+        (home/'pending').touch()
+        (home/'simulate-failure').touch()
+        run(ok=False)
+        assert (home/'failed-in-setup').exists()
+        check_sensors(True)
+        (home/'simulate-failure').unlink()
+        print('PASS official services restored before setup and patched again on failure')
     (home/'pending').touch()
     run()
     assert (home/'installations').read_text().splitlines()[-1] == 'update -y --skip-deps'
     for f in (home/'stock').rglob('*.qml'):
         name = f.relative_to(home/'stock')
         assert (plugin/name).read_bytes() == (repo/'families/iris'/name).read_bytes()
+    check_sensors(True)
     print('PASS Hub upgrade / all patches reapplied')
     shutil.copytree(home/'stock', plugin, dirs_exist_ok=True)
     run()
@@ -127,8 +163,34 @@ rm -f "$HOME/pending"
     (home/'held').unlink()
     print('PASS held widget does not prevent reapplying iRiS')
     (home/'pending').touch()
+    if have_sensors:
+        env = dict(HOME=tmp, PATH=tmp+'/bin:/usr/bin', LANG='C.UTF-8')
+        def overlay(mode):
+            subprocess.run(['python3', root/'overlay.py', mode], env=env, cwd=home, check=True)
+        overlay('restore-sensors')
+        check_sensors(False)
+        manifest = runtime/'.inir-manifest'
+        saved = manifest.read_text()
+        manifest.write_text('# newer official release')
+        overlay('apply')
+        check_sensors(False)
+        manifest.write_text(saved)
+        local = runtime/'services/Privacy.qml'
+        local.write_text('// user edit')
+        overlay('apply')
+        assert local.read_text() == '// user edit'
+        gpu = 'services/ResourceUsage.qml'
+        assert digest((runtime/gpu).read_bytes()) == HASHES[gpu][1]
+        overlay('restore-sensors')
+        assert local.read_text() == '// user edit'
+        shutil.copyfile(official/'services/Privacy.qml', local)
+        check_sensors(False)
+        overlay('apply')
+        check_sensors(True)
+        print('PASS manifest, local changes, independent sensor apply and restore')
     (home/'stock/bar/IrisIsland.qml').write_text('// incompatible version')
     run(ok=False)
     assert (plugin/'bar/IrisIsland.qml').read_text() == '// incompatible version'
     assert (plugin/'edit/IrisEditBar.qml').read_bytes() == (home/'stock/edit/IrisEditBar.qml').read_bytes()
+    check_sensors(False)
     print('PASS incompatible upgrade leaves clean official release')

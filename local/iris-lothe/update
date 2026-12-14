@@ -55,6 +55,11 @@ git merge-base --is-ancestor "$current" "$target"
 test "$(jq -r .installMode "$runtime/version.json")" = repo-copy
 echo "iNiR $current -> $target. Hub pendiente: $pending"
 git merge --ff-only "$target"
+# Hand the official installer its original files. Never patch its Git checkout or manifest.
+if [[ "$target" != "$current"* || -n "$pending" ]]; then
+    python3 "$dir/overlay.py" restore-sensors
+    trap 'python3 "$dir/overlay.py" apply' EXIT
+fi
 if [[ "$target" != "$current"* ]]; then
     ./setup update -y --local --skip-deps
 elif [[ -n "$pending" ]]; then
@@ -63,6 +68,7 @@ fi
 # Setup may report success after restoring a snapshot. Check both sources again.
 current=$(installed)
 [[ "$target" == "$current"* ]]
+trap - EXIT
 # Repair the local family even when another Hub item still needs attention.
 if ! python3 "$dir/overlay.py" status; then
     # A Hub-only installation can change the files without restarting inir.service.
