@@ -315,15 +315,18 @@ Item {
                 && windowHover.point.position.y < hitArea.y + hitArea.height
             HoverHandler { id: windowHover }
             readonly property bool workspaceEmpty: {
-                if (!root.revealOnEmpty || !CompositorService.isNiri) return false
-                const active = (NiriService.allWorkspaces ?? []).find(ws => ws.output === root.screen?.name && ws.is_active)
+                if (!root.revealOnEmpty) return false
+                if (typeof CompositorService.workspaceEmptyOnOutput === "function")
+                    return CompositorService.workspaceEmptyOnOutput(root.screen?.name ?? "")
+                if (!CompositorService.isNiri) return false
+                const active = (NiriService.allWorkspaces ?? []).find(ws => ws.output === (root.screen?.name ?? "") && ws.is_active)
                 return active !== undefined && !(NiriService.windows ?? []).some(w => w.workspace_id === active.id)
             }
             readonly property bool editingDock: IrisState.edit && IrisState.editTarget === "dock"
             readonly property bool focusedOutput: (root.screen?.name ?? "") === (GlobalStates.focusedScreen?.name ?? "")
             readonly property bool askedShown: IrisState.dockShown && window.focusedOutput
             readonly property bool spotlightHere: GlobalStates.searchOpen && window.focusedOutput
-            readonly property bool fullscreenCovered: CompositorService.isNiri
+            readonly property bool fullscreenCovered: (CompositorService.fullscreenStateSupported ?? CompositorService.isNiri)
                 && GameMode.hasFullscreenOnOutput(root.screen?.name ?? "")
                 && !NiriService.inOverview
             readonly property bool overFullscreen: window.fullscreenCovered
@@ -595,13 +598,12 @@ Item {
                     onActivated: GlobalStates.openSettingsAt("iris", "")
                 }
 
-                Grid {
+                Flow {
                     id: appRow
-                    // One line, never a count: a Grid lays out at once when its columns change, so a count bound
-                    // here resized the Dock before the reflow could start and every app jumped into place.
-                    columns: root.vertical ? 1 : -1
-                    rows: root.vertical ? -1 : 1
-                    flow: root.vertical ? Grid.TopToBottom : Grid.LeftToRight
+                    objectName: "irisDockStrip"
+                    // With no explicit width or height, Flow is a single strip. Changing its direction
+                    // cannot briefly constrain both dimensions, and reflow keeps the existing delegates.
+                    flow: root.vertical ? Flow.TopToBottom : Flow.LeftToRight
                     // On the rail each plate centres on all you see of it, frame band included, as a sidebar's marks do
                     // (the window stands on the screen's edge; a plate sits 4·d from its slot's outer side).
                     x: root.rail ? Math.round(root.atLeft
@@ -656,8 +658,9 @@ Item {
                             anchors.rightMargin: root.atLeft ? -launcherSlot.outward : 0
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
+                            readonly property string label: window.spotlightHere ? Translation.tr("Close") : Translation.tr("Applications")
                             Accessible.role: Accessible.Button
-                            Accessible.name: Translation.tr("Applications")
+                            Accessible.name: launcherArea.label
                             onClicked: {
                                 if (IrisState.edit) {
                                     IrisState.editSelection = ""
@@ -666,7 +669,8 @@ Item {
                                 }
                                 GlobalStates.searchOpen = !GlobalStates.searchOpen
                             }
-                            onContainsMouseChanged: nameLabel.present(containsMouse ? launcherSlot : null, Translation.tr("Applications"))
+                            onContainsMouseChanged: nameLabel.present(containsMouse ? launcherSlot : null, launcherArea.label)
+                            onLabelChanged: if (launcherArea.containsMouse) nameLabel.label = launcherArea.label
                             readonly property var skinData: ({ box: Qt.rect(launcherGlyph.x, launcherGlyph.y, launcherGlyph.width, launcherGlyph.height) })
                             IrisSkin {
                                 id: launcherSkin
@@ -882,8 +886,8 @@ Item {
                                             while (Math.abs(accumulated) >= 120) {
                                                 const direction = accumulated > 0 ? -1 : 1
                                                 accumulated += direction * 120
-                                                const current = Math.max(0, windows.findIndex(t => t.activated))
-                                                const next = windows[(current + direction + windows.length) % windows.length]
+                                                const current = windows.findIndex(t => t.activated)
+                                                const next = windows[current < 0 ? (direction < 0 ? windows.length - 1 : 0) : (current + direction + windows.length) % windows.length]
                                                 if (CompositorService.isNiri && next.niriWindowId !== undefined) NiriService.focusWindow(next.niriWindowId)
                                                 else next.activate()
                                             }
@@ -1233,7 +1237,7 @@ Item {
                 }
                 property var app: null
                 property var windows: []
-                function windowKey(entry: var): string { return String(entry?.niriWindowId ?? entry?._sourceKey ?? entry?.title ?? "") }
+                function windowKey(entry: var): string { return IrisDockOrder.windowKey(entry) }
                 // In the order they sit on screen: by workspace, then by column along the strip.
                 function placeOf(entry: var): int {
                     const w = (NiriService.windows ?? []).find(item => item.id === entry?.niriWindowId)
@@ -1349,7 +1353,7 @@ Item {
                                         Accessible.name: String(card.win?.title ?? "")
                                         onClicked: mouse => {
                                             if (mouse.button === Qt.MiddleButton) {
-                                                if (card.win?.niriWindowId !== undefined) NiriService.closeWindow(card.win.niriWindowId)
+                                                IrisDockOrder.closeWindow(card.win)
                                                 return
                                             }
                                             const id = card.win?.niriWindowId
@@ -1466,7 +1470,7 @@ Item {
                                                 height: width
                                                 radius: IrisStyle.capsule(width)
                                                 color: closeHover.hovered ? IrisStyle.danger : IrisStyle.veilHeavy
-                                                opacity: card.containsMouse && CompositorService.isNiri ? 1 : 0
+                                                opacity: card.containsMouse && IrisDockOrder.canClose(card.win) ? 1 : 0
                                                 visible: opacity > 0
                                                 Behavior on opacity { NumberAnimation { duration: IrisStyle.duration(120); easing.type: IrisStyle.feedbackEasing } }
                                                 MaterialSymbol {
@@ -1478,7 +1482,7 @@ Item {
                                                 HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                                                 TapHandler {
                                                     onTapped: {
-                                                        if (card.win?.niriWindowId !== undefined) NiriService.closeWindow(card.win.niriWindowId)
+                                                        IrisDockOrder.closeWindow(card.win)
                                                     }
                                                 }
                                             }
@@ -1645,12 +1649,12 @@ Item {
                                 }
                             }
                             MenuRow {
-                                visible: CompositorService.isNiri && (menu.windows?.length ?? 0) > 0
+                                visible: (menu.windows ?? []).some(t => IrisDockOrder.canClose(t))
                                 glyph: "close"
                                 danger: true
                                 label: (menu.windows?.length ?? 0) > 1 ? Translation.tr("Close all windows") : Translation.tr("Close window")
                                 onClicked: {
-                                    (menu.windows ?? []).forEach(t => { if (t.niriWindowId !== undefined) NiriService.closeWindow(t.niriWindowId) })
+                                    (menu.windows ?? []).forEach(t => IrisDockOrder.closeWindow(t))
                                     window.menuApp = null
                                 }
                             }

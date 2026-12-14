@@ -155,6 +155,7 @@ ColumnLayout {
                             choices: IrisOptions.choicesOf(line.spec)
                             current: line.value
                             wide: line.spec.wide === true
+                            path: String(line.spec.path ?? "")
                             onPicked: value => root.commit(line.spec, value)
                         }
                     }
@@ -220,6 +221,7 @@ ColumnLayout {
                     Component {
                         id: switchKind
                         PrismSwitch {
+                            Accessible.name: line.label
                             checked: line.spec.invert ? !line.value : Boolean(line.value)
                             onToggled: value => root.commit(line.spec, line.spec.invert ? !value : value)
                         }
@@ -227,6 +229,7 @@ ColumnLayout {
                     Component {
                         id: choiceKind
                         PrismChoice {
+                            Accessible.name: line.label
                             choices: IrisOptions.choicesOf(line.spec)
                             current: line.value
                             room: PrismTheme.dp(196)
@@ -243,6 +246,7 @@ ColumnLayout {
                         PrismSlider {
                             wheelEnabled: false
                             id: level
+                            Accessible.name: line.label
                             implicitWidth: PrismTheme.dp(150)
                             from: Number(line.spec.min ?? 0)
                             to: Number(line.spec.max ?? 100)
@@ -346,6 +350,7 @@ ColumnLayout {
                             textSize: line.wideText ? PrismTheme.body : PrismTheme.small
                             outlined: true
                             Accessible.name: line.label
+                            secret: line.spec.secret === true
                             text: String(line.value ?? "")
                             placeholder: String(line.spec.placeholder ?? "")
                             onCommitted: text => root.commit(line.spec, text.trim())

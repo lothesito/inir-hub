@@ -5,10 +5,13 @@
   "summary": "One living body: the Island, the chassis and Apple-grade motion.",
   "tagline": "Island, pieces and a Dock on any edge.",
   "icon": "visibility",
-  "version": "2.33.170",
+  "art": "iris",
+  "glyph": "dust",
+  "version": "2.33.177",
   "provides": "modules/iris",
   "wears": ["iris.appearance.design"],
   "parts": {
+    "loginInspector": "lock/IrisLoginInspector.qml",
     "critical": "critical/ShellIrisCriticalPanels.qml",
     "panels": "ShellIrisPanelsImpl.qml",
     "greeting": "screens/IrisWelcome.qml",
@@ -122,6 +125,21 @@
     "irisPolkit"
   ],
   "settings": {
+    "loginType": {
+      "key": "iris.lock.type"
+    },
+    "loginScene": {
+      "key": "iris.lock.scene"
+    },
+    "loginSession": {
+      "key": "iris.lock.blocks.session"
+    },
+    "loginNumbersFont": {
+      "key": "iris.appearance.numbersFontFamily"
+    },
+    "loginTitleFont": {
+      "key": "iris.appearance.titleFontFamily"
+    },
     "edgeMusic": {
       "key": "iris.surround.music",
       "when": "iris.surround.enable",

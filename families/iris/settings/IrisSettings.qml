@@ -29,6 +29,8 @@ Item {
     readonly property string irisPlace: "settings"
     // Hosted by IrisSettingsOverlay (a layer over the desktop) or IrisSettingsWindow (a Niri window).
     property bool windowed: false
+    visible: GlobalStates.settingsOverlayOpen || (!root.windowed && frame.progress > 0)
+    readonly property bool active: GlobalStates.settingsOverlayOpen && root.visible
     readonly property alias frame: frame
     readonly property var screen: root.QsWindow.window?.screen ?? null
     property string section: "general"
@@ -135,8 +137,11 @@ Item {
     // An auto-hidden Island or Dock that stays up on an empty workspace keeps its edge out of the room.
     readonly property bool workspaceEmpty: {
         const out = root.screen?.name ?? ""
-        if (root.windowed || out === "" || !CompositorService.isNiri) return false
-        const active = (NiriService.allWorkspaces ?? []).find(ws => ws.output === out && ws.is_active)
+        if (root.windowed || out === "") return false
+        if (typeof CompositorService.workspaceEmptyOnOutput === "function")
+            return CompositorService.workspaceEmptyOnOutput(out)
+        if (!CompositorService.isNiri) return false
+        const active = (NiriService.allWorkspaces ?? []).find(ws => ws.output === (out) && ws.is_active)
         return active !== undefined && !(NiriService.windows ?? []).some(w => w.workspace_id === active.id)
     }
     // The overlay's free box: clear of the band, the Island, the Dock and the pieces on their edges.
@@ -151,12 +156,16 @@ Item {
     property var notes: ({})
     readonly property var noteCounts: { const out = {}; for (const id in root.notes) out[id] = root.notes[id].length; return out }
     readonly property var notesHere: root.notes[root.section] ?? []
-    Timer { id: notesLater; interval: 300; onTriggered: root.notes = IrisOptions.notesBySection() }
-    Connections { target: Config; function onRevisionChanged(): void { notesLater.restart() } }
+    Timer { id: notesLater; interval: 300; onTriggered: if (root.active) root.notes = IrisOptions.notesBySection() }
+    Connections { target: Config; function onRevisionChanged(): void { if (root.active) notesLater.restart() } }
+    onActiveChanged: {
+        if (root.active && frame.settled) notesLater.restart()
+        else notesLater.stop()
+    }
     // Read once the body has landed: a 30 ms pass mid-morph is a dropped frame.
     // the body has finished opening: a layout holds its extras until then
     readonly property bool bodySettled: frame.settled
-    Connections { target: frame; function onSettledChanged(): void { if (frame.settled) root.notes = IrisOptions.notesBySection() } }
+    Connections { target: frame; function onSettledChanged(): void { if (root.active && frame.settled) root.notes = IrisOptions.notesBySection() } }
     // Takes you to the first note of the area, or of the next area that has one.
     function openNote(): void {
         const here = root.notesHere
@@ -1099,12 +1108,10 @@ Item {
                         }
                     }
 
-                    Rectangle {
+                    IrisHairline {
                         Layout.preferredWidth: sidebarLayout.width - 4 * root.d
                         Layout.topMargin: 4 * root.d
                         Layout.bottomMargin: 4 * root.d
-                        implicitHeight: 1
-                        color: IrisStyle.hairline
                     }
 
                     Column {
@@ -1602,7 +1609,7 @@ Item {
             radius: sectionRow.washRadius
             color: sectionRow.selected && !sectionRow.travels ? (IrisStyle.plateSelection ? IrisStyle.selectionFill : "transparent")
                 : sectionRow.selected ? "transparent"
-                : sectionRow.containsMouse ? IrisStyle.fillQuiet : "transparent"
+                : sectionRow.containsMouse ? IrisStyle.quietHover : "transparent"
             Behavior on color { ColorAnimation { duration: IrisStyle.duration(110); easing.type: IrisStyle.feedbackEasing } }
             Rectangle {
                 anchors.fill: parent

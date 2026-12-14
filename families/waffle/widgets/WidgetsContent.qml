@@ -226,10 +226,13 @@ WBarAttachedPanelContent {
                         Layout.fillWidth: true
                         spacing: Looks.dp(12)
 
-                        FluentIcon {
+                        LLight {
+                            Layout.preferredWidth: Lattice.s(84)
+                            Layout.preferredHeight: Lattice.s(76)
+                            Layout.leftMargin: -Lattice.space3
+                            Layout.topMargin: -Lattice.space3
+                            Layout.bottomMargin: -Lattice.space3
                             icon: Weather.isNightNow() ? "weather-moon" : "weather-sunny"
-                            implicitSize: Looks.dp(48)
-                            color: Weather.isNightNow() ? Looks.colors.accent : Looks.colors.fg
                         }
 
                         ColumnLayout {
@@ -255,7 +258,7 @@ WBarAttachedPanelContent {
                         ColumnLayout {
                             spacing: Looks.dp(2)
                             WText {
-                                text: Translation.tr("Feels ") + (Weather.data.tempFeelsLike || "--")
+                                text: Translation.tr("Feels %1").arg(Weather.data.tempFeelsLike || "--")
                                 font.pixelSize: Looks.font.pixelSize.small
                                 color: Looks.colors.fg1
                             }
@@ -294,7 +297,7 @@ WBarAttachedPanelContent {
                         readonly property real wMin: { let m = Infinity; for (const d of fc) if (!isNaN(d.loVal) && d.loVal < m) m = d.loVal; return m === Infinity ? 0 : m }
                         readonly property real wMax: { let m = -Infinity; for (const d of fc) if (!isNaN(d.hiVal) && d.hiVal > m) m = d.hiVal; return m === -Infinity ? 1 : m }
 
-                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Looks.colors.bg2Border; Layout.bottomMargin: Looks.dp(4) }
+                        LDivider { Layout.fillWidth: true; Layout.bottomMargin: Lattice.space2 }
 
                         Repeater {
                             model: waffleForecast.fc
@@ -324,11 +327,10 @@ WBarAttachedPanelContent {
                                     readonly property real span: Math.max(1, waffleForecast.wMax - waffleForecast.wMin)
                                     readonly property real x0: isNaN(modelData.loVal) ? 0 : (modelData.loVal - waffleForecast.wMin) / span
                                     readonly property real x1: isNaN(modelData.hiVal) ? 1 : (modelData.hiVal - waffleForecast.wMin) / span
-                                    Rectangle {
+                                    LFill {
                                         x: parent.width * parent.x0
                                         width: Math.max(parent.height, parent.width * (parent.x1 - parent.x0))
-                                        height: parent.height; radius: parent.radius
-                                        color: Looks.colors.accent
+                                        height: parent.height
                                     }
                                 }
                                 WText {
@@ -369,7 +371,7 @@ WBarAttachedPanelContent {
                         spacing: Looks.dp(8)
                         visible: Weather.airQuality.available
 
-                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Looks.colors.bg2Border }
+                        LDivider { Layout.fillWidth: true }
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -607,34 +609,20 @@ WBarAttachedPanelContent {
                         opacity: 0.75
                     }
 
+                    LCover {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: Lattice.s(164)
+                        radius: Lattice.radiusCard
+                    }
+
                     RowLayout {
                         anchors.fill: parent
                         anchors.margins: Looks.dp(16)
                         spacing: Looks.dp(16)
 
-                        // Album art
-                        ClippingRectangle {
-                            Layout.preferredWidth: Looks.dp(108)
-                            Layout.preferredHeight: Looks.dp(108)
-                            radius: Looks.radius.xLarge
-                            color: Looks.colors.bg1Base
-
-                            StyledImage {
-                                id: mediaArtImage
-                                anchors.fill: parent
-                                source: MediaArtwork.displaySource
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                cache: false
-                                visible: MediaArtwork.ready && mediaArtImage.painted
-                            }
-                            FluentIcon {
-                                anchors.centerIn: parent
-                                icon: "music-note-2"
-                                implicitSize: Looks.dp(40)
-                                visible: !MediaArtwork.ready || !mediaArtImage.painted
-                            }
-                        }
+                        Item { Layout.preferredWidth: Lattice.s(122) }
 
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -741,8 +729,11 @@ WBarAttachedPanelContent {
             // Installed widgets with a Waffle face (widget.json "waffle": { "main": … }), from the Hub or the
             // user's own; each loads on its own, so one that fails leaves no gap and takes nothing else down.
             Repeater {
-                model: CustomWidgets.ready && (Config.options?.waffles?.widgetsPanel?.showCustom ?? true)
-                    ? CustomWidgets.widgets.filter(widget => String(widget.faces?.waffle?.path ?? "").length > 0) : []
+                model: ScriptModel {
+                    objectProp: "qmlPath"
+                    values: CustomWidgets.ready && (Config.options?.waffles?.widgetsPanel?.showCustom ?? true)
+                        ? CustomWidgets.widgets.filter(widget => String(widget.faces?.waffle?.path ?? "").length > 0) : []
+                }
 
                 delegate: ColumnLayout {
                     id: customCard
@@ -840,7 +831,7 @@ WBarAttachedPanelContent {
                             onSelected: newValue => {
                                 Config.setNestedValue("appearance.palette.type", newValue)
                                 if (ThemeService.isAutoTheme) {
-                                    Quickshell.execDetached(["bash", "-c", '"$1" --noswitch --type "$2"', "_", Directories.wallpaperSwitchScriptPath, String(newValue)]);
+                                    Quickshell.execDetached([...Directories.wallpaperSwitchCommand, "--noswitch", "--type", String(newValue)]);
                                 } else {
                                     const hex = MaterialThemeLoader.colorToHex(Appearance.m3colors.m3primary)
                                     const mode = Appearance.m3colors.darkmode ? "dark" : "light"

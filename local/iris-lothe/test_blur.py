@@ -35,6 +35,8 @@ Item {
     Item {
         id: glassPane
         anchors.fill: parent
+        property Item directTexture: null
+        property point at: Qt.point(4,5)
         property point into: Qt.point(12,9)
         property real margin: 12
         property real blur: 9

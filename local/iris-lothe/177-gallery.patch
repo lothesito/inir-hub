@@ -1,0 +1,86 @@
+diff --git a/families/iris/edit/IrisEditBar.qml b/families/iris/edit/IrisEditBar.qml
+index 617f65b..b8fa26e 100644
+--- a/families/iris/edit/IrisEditBar.qml
++++ b/families/iris/edit/IrisEditBar.qml
+@@ -576,4 +576,5 @@ Item {
+             id: themes
+             property string filter: "all"
++            onFilterChanged: sheetFlick.contentY = 0
+             readonly property var list: IrisThemes.all.filter(theme => themes.filter === "all" || (theme.tags ?? []).includes("anime"))
+             spacing: Math.round(12 * root.d)
+@@ -610,15 +611,35 @@ Item {
+                 rowSpacing: Math.round(12 * root.d)
+                 columnSpacing: Math.round(10 * root.d)
++                // Keep the full scroll range even when a card has no delegate loaded.
++                readonly property real cardWidth: Math.max(0, (width - (columns - 1) * columnSpacing) / columns)
++                readonly property int cardHeight: Math.round(Math.max(150 * root.d, cardWidth * 0.8))
++                readonly property real stride: cardHeight + rowSpacing
++                // Change the active range once per row, not on each pixel of scrolling.
++                readonly property int firstRow: Math.floor((sheetFlick.contentY - y) / stride) - 1
++                readonly property int lastRow: Math.floor((sheetFlick.contentY + sheetFlick.height - y) / stride) + 1
++                // One Qt image-cache key per size range, including the rounded columns.
++                readonly property size previewSize: Qt.size(Math.max(1, Math.ceil(cardWidth / 32)) * 32,
++                    Math.max(1, Math.ceil(cardHeight / 32)) * 32)
+                 Repeater {
+                     model: themes.list
+-                    IrisThemeCard {
++                    Loader {
++                        id: slot
++                        required property int index
+                         required property var modelData
+                         Layout.fillWidth: true
+-                        Layout.preferredWidth: (cells.width - (cells.columns - 1) * cells.columnSpacing) / cells.columns
+-                        theme: modelData
+-                        screen: root.screenData
+-                        onShareRequested: {
+-                            Quickshell.clipboardText = IrisThemes.exportText(modelData)
+-                            IrisEditHistory.say(Translation.tr("Copied “%1”, paste it anywhere to share it").arg(modelData.name))
++                        Layout.preferredWidth: cells.cardWidth
++                        Layout.preferredHeight: cells.cardHeight
++                        readonly property int row: Math.floor(index / cells.columns)
++                        // Warm one row beyond either edge and release the rest, including their effects.
++                        active: cells.cardWidth > 0 && sheetFlick.height > 0
++                            && row >= cells.firstRow && row <= cells.lastRow
++                        sourceComponent: IrisThemeCard {
++                            theme: slot.modelData
++                            screen: root.screenData
++                            previewSize: cells.previewSize
++                            onShareRequested: {
++                                Quickshell.clipboardText = IrisThemes.exportText(slot.modelData)
++                                IrisEditHistory.say(Translation.tr("Copied “%1”, paste it anywhere to share it").arg(slot.modelData.name))
++                            }
+                         }
+                     }
+diff --git a/families/iris/edit/IrisThemeCard.qml b/families/iris/edit/IrisThemeCard.qml
+index 9e2a74f..77ac20d 100644
+--- a/families/iris/edit/IrisThemeCard.qml
++++ b/families/iris/edit/IrisThemeCard.qml
+@@ -17,4 +17,5 @@ MouseArea {
+     required property var theme
+     property var screen: GlobalStates.focusedScreen
++    property size previewSize: Qt.size(0, 0)
+     property bool settingsHistory: false
+     property var wearer: null
+@@ -70,4 +71,5 @@ MouseArea {
+             look: card.look
+             screen: card.screen
++            previewSize: card.previewSize
+             radius: Math.max(4, plate.radius - card.inset)
+         }
+diff --git a/families/iris/edit/IrisThemeStage.qml b/families/iris/edit/IrisThemeStage.qml
+index 499ea09..81d07c0 100644
+--- a/families/iris/edit/IrisThemeStage.qml
++++ b/families/iris/edit/IrisThemeStage.qml
+@@ -16,4 +16,5 @@ ClippingRectangle {
+     /// Room kept free of the shell's parts at the left, for words laid over the wallpaper.
+     property real lead: 0
++    property size previewSize: Qt.size(0, 0)
+     readonly property real u: root.height / 100
+     readonly property color body: root.look.glass ? Qt.alpha(root.look.surface, Math.max(0.42, Math.min(0.82, root.look.tint + 0.3))) : root.look.surface
+@@ -46,5 +47,5 @@ ClippingRectangle {
+             screen: root.screen
+             live: false
+-            decodeSize: Qt.size(Math.round(width), Math.round(height))
++            decodeSize: root.previewSize.width > 0 ? root.previewSize : Qt.size(Math.round(width), Math.round(height))
+         }
+     }

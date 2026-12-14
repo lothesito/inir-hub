@@ -97,7 +97,10 @@ Item {
     function baseKindOf(slot: string): string {
         if (root.isTrayApp(slot)) return ""
         if (root.isApp(slot)) return "app"
-        if (!root.isExtra(slot)) return String(root.kinds[slot] ?? "")
+        if (!root.isExtra(slot)) {
+            const kind = String(root.kinds[slot] ?? "")
+            return kind === "workspaces" && !CompositorService.isNiri ? "" : kind
+        }
         const kind = slot.slice(6)
         return IrisPieces.available(kind) ? kind : ""
     }
@@ -419,6 +422,7 @@ Item {
     }
     Component.onDestruction: {
         if (root.screenName.length === 0) return
+        IrisFrame.publishOpen("card:" + root.screenName, root.screenName, null)
         DesktopArrange.setBodies(root.screenName, "iris", [])
         const next = Object.assign({}, IrisState.absorbed ?? {})
         delete next[root.screenName]
@@ -954,8 +958,11 @@ Item {
     // rests on that edge, the way the Island and the Dock do. A bubble placed freely over the desktop has no edge and stays.
     readonly property bool autoHide: Boolean(root.options?.autoHide ?? false) && root.bubblesHere
     readonly property bool workspaceEmpty: {
-        if (!root.autoHide || !(root.options?.revealOnEmpty ?? true) || !CompositorService.isNiri) return false
-        const active = (NiriService.allWorkspaces ?? []).find(ws => ws.output === root.screenName && ws.is_active)
+        if (!root.autoHide || !(root.options?.revealOnEmpty ?? true)) return false
+        if (typeof CompositorService.workspaceEmptyOnOutput === "function")
+            return CompositorService.workspaceEmptyOnOutput(root.screenName)
+        if (!CompositorService.isNiri) return false
+        const active = (NiriService.allWorkspaces ?? []).find(ws => ws.output === (root.screenName) && ws.is_active)
         return active !== undefined && !(NiriService.windows ?? []).some(w => w.workspace_id === active.id)
     }
     // The bubble whose menu is open: its edge stays out while the menu does.
@@ -1868,8 +1875,8 @@ Item {
         return a
     }
     readonly property var cardBesides: root.cardAnchor ? IrisFrame.besides(root.screenName, root.cardOrigin, false) : []
-    readonly property var cardRest: root.cardOpen && root.cardPlacement
-        ? ({ x: root.cardPlacement.x, y: root.cardPlacement.y, width: card.width, height: card.height }) : null
+    readonly property var cardRest: root.cardPresent && card.width > 1 && card.height > 1
+        ? ({ x: card.x, y: card.y, width: card.width, height: card.height }) : null
     onCardRestChanged: IrisFrame.publishOpen("card:" + root.screenName, root.screenName, root.cardRest)
     readonly property real cardBaseRadius: IrisStyle.surfaceRadius("cards", IrisStyle.radiusSheet)
     readonly property var cardNest: {

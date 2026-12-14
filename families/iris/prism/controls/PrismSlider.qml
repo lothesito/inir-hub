@@ -36,7 +36,35 @@ Item {
     implicitWidth: PrismTheme.dp(220)
     implicitHeight: PrismTheme.dp(28)
 
+    activeFocusOnTab: root.enabled && root.visible
+    Accessible.role: Accessible.Slider
+    Accessible.description: root.label.length > 0 ? root.label : String(root.live)
+    Accessible.onIncreaseAction: if (root.enabled) root.nudge(1)
+    Accessible.onDecreaseAction: if (root.enabled) root.nudge(-1)
+    onActiveFocusChanged: if (!root.activeFocus) root.settle()
+    onVisibleChanged: if (!root.visible) root.settle()
+    onEnabledChanged: if (!root.enabled) root.settle()
+    function nudge(by: int): void { root.preview(root.live + by * root.stepSize) }
+    function preview(value: real): void {
+        const next = root.snap(value)
+        if (next === root.live) return
+        root.wheeling = true
+        wheelRest.restart()
+        root.live = next
+        area.wheelMoved = true
+        root.moved(next)
+    }
+    Keys.onLeftPressed: root.nudge(-1)
+    Keys.onDownPressed: root.nudge(-1)
+    Keys.onRightPressed: root.nudge(1)
+    Keys.onUpPressed: root.nudge(1)
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Home) { root.preview(root.from); event.accepted = true }
+        else if (event.key === Qt.Key_End) { root.preview(root.to); event.accepted = true }
+    }
+
     function snap(v: real): real {
+        if (root.stepSize <= 0) return Math.max(root.from, Math.min(root.to, v))
         const stepped = Math.round((v - root.from) / root.stepSize) * root.stepSize + root.from
         return Math.max(root.from, Math.min(root.to, Number(stepped.toFixed(6))))
     }
@@ -82,7 +110,12 @@ Item {
         width: Math.max(track.height, cap.x - track.x + cap.width / 2)
         height: track.height
         radius: height / 2
-        color: PrismTheme.accent
+        // The light gathers toward the knob.
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: PrismTheme.accentDeep }
+            GradientStop { position: 1; color: PrismTheme.accent }
+        }
     }
     Rectangle {
         readonly property real share: root.to > root.from ? (root.home - root.from) / (root.to - root.from) : 0
@@ -101,10 +134,19 @@ Item {
         width: root.capWidth
         height: width
         radius: width / 2
-        color: PrismTheme.paper
+        color: PrismTheme.solid
         scale: root.held ? 1.12 : area.containsMouse ? 1.06 : 1
         Behavior on x { enabled: !root.held; NumberAnimation { duration: PrismTheme.ms(180); easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: PrismTheme.ms(120); easing.type: Easing.OutCubic } }
+        Rectangle {
+            visible: root.activeFocus
+            anchors.fill: parent
+            anchors.margins: -PrismTheme.dp(3)
+            radius: width / 2
+            color: "transparent"
+            border.width: PrismTheme.dp(2)
+            border.color: PrismTheme.accent
+        }
     }
     PrismText {
         id: figure

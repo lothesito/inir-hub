@@ -70,6 +70,9 @@ FocusScope {
         if (at < 0 || root.landing) {
             const aimed = [root.aim, Wallpapers.effectiveWallpaperPath].map(path => items.indexOf(path)).find(index => index >= 0) ?? -1
             at = aimed >= 0 ? aimed : root.shownFiles.length > 0 ? root.shownFolders.length : items.length > 0 ? 0 : -1
+            // A search or folder change can move the mark without user input.
+            // Drop the previous preview and leave the new result unarmed.
+            if (!root.landing) root.clearPreview()
             root.marked = at >= 0 ? items[at] : ""
         }
         Qt.callLater(root.reveal)
@@ -81,9 +84,43 @@ FocusScope {
             grid.positionViewAtIndex(at, GridView.Contain)
     }
 
+    readonly property bool livePreview: NihilStyle.opt("livePreview", true)
+    readonly property string targetMonitor: (Config.options?.background?.multiMonitor?.enable ?? false)
+        ? (GlobalStates.wallpaperSelectorTargetMonitor || root.screen?.name || "") : ""
+    property string previewPath: ""
+
+    function clearPreview(): void {
+        previewDelay.stop()
+        if (root.previewPath && Wallpapers.internalPreviewPath === root.previewPath)
+            Wallpapers.cancelWallpaperPreview()
+        root.previewPath = ""
+    }
+    onLivePreviewChanged: if (!root.livePreview) root.clearPreview()
+    onTargetMonitorChanged: root.clearPreview()
+    Component.onDestruction: if (root.previewPath) root.clearPreview()
+
+    Timer {
+        id: previewDelay
+        interval: Wallpapers.pickerDelayFor(path)
+        property string path: ""
+        onTriggered: {
+            if (!root.open || !root.livePreview || root.landing || root.marked !== path || !root.shownFiles.includes(path)
+                    || Wallpapers.currentSelectionTarget() === "backdrop" || Wallpapers.isCurrentWallpaperPath(path, "main", root.targetMonitor)) {
+                root.clearPreview()
+                return
+            }
+            root.previewPath = path
+            Wallpapers.previewWallpaper(path, root.targetMonitor)
+        }
+    }
+
     function mark(path: string): void {
         root.landing = false
         root.marked = path
+        if (root.livePreview && root.open && !root.webShown && !root.markedFolder) {
+            previewDelay.path = path
+            previewDelay.restart()
+        } else root.clearPreview()
         root.reveal()
     }
     function move(by: int): void {
@@ -96,6 +133,7 @@ FocusScope {
 
     onOpenChanged: {
         if (!root.open) {
+            root.clearPreview()
             chooser.close()
             return
         }
@@ -112,10 +150,12 @@ FocusScope {
         Wallpapers.checkPlaces()
         Wallpapers.scanFolders()
         root.settle()
+        root.takeRequest()
     }
     onFolderPathChanged: {
         if (!root.open)
             return
+        root.clearPreview()
         Wallpapers.scanFolders()
         root.landing = true
         Wallpapers.generateThumbnail("large")
@@ -136,7 +176,8 @@ FocusScope {
     function pick(path: string): void {
         if (path.length === 0)
             return
-        Wallpapers.select(path, root.dark)
+        root.previewPath = ""
+        Wallpapers.select(path, root.dark, root.targetMonitor)
         root.close()
     }
     function openFolder(path: string): void {
@@ -184,9 +225,35 @@ FocusScope {
             return
         }
         web.seed = root.pathMode ? "" : root.query.trim()
+        web.ask = ""
+        if (shown) root.clearPreview()
         root.webShown = shown
         if (!shown)
             search.take()
+    }
+    // `inir wallpaperSelector browse <source> <search>` opens the web beside the folder on that source.
+    function takeRequest(): void {
+        const requested = GlobalStates.wallpaperSelectorSource
+        if (requested.length === 0 || !root.webOffered)
+            return
+        const id = requested === "live" ? "motionbgs" : requested
+        if (!Wallhaven.wallpaperProviderIds.includes(id))
+            return
+        const text = GlobalStates.wallpaperSelectorQuery
+        GlobalStates.wallpaperSelectorSource = ""
+        GlobalStates.wallpaperSelectorQuery = ""
+        root.placesShown = false
+        root.clearPreview()
+        web.ask = id
+        web.seed = text
+        if (root.webShown && web.item)
+            web.item.browse(id, text)
+        root.webShown = true
+    }
+    Connections {
+        target: GlobalStates
+        enabled: root.open
+        function onWallpaperSelectorSourceChanged() { root.takeRequest() }
     }
     function showPlaces(shown: bool): void {
         root.placesShown = shown
@@ -544,6 +611,7 @@ FocusScope {
         id: web
 
         property string seed: ""
+        property string ask: ""
 
         x: sheet.x + sheet.width + NihilStyle.s(14)
         y: sheet.y
@@ -556,6 +624,7 @@ FocusScope {
             screen: root.screen
             dark: root.dark
             seed: web.seed
+            ask: web.ask
             onClosed: root.showWeb(false)
             onWorn: root.close()
         }

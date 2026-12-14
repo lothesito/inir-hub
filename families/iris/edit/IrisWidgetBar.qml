@@ -44,7 +44,7 @@ Item {
     property string category: ""
     property bool activeOnly: false
     readonly property string searchQuery: searchBox.text
-    readonly property real cardHeight: Math.round(58 * root.d)
+    readonly property real cardHeight: Math.round(108 * root.d)
     property bool confirmingClear: false
 
     readonly property var pages: [
@@ -90,7 +90,7 @@ Item {
         DesktopEditStage.setSheetHost(root.outputName, false)
         DesktopEditStage.setAside(root.outputName, 0, 0)
         DesktopEditStage.setStage(root.outputName, 0, 0, 0)
-        DesktopEditStage.tiles = ({})
+        DesktopEditStage.setTiles(root.outputName, null)
         if (!root.present) DesktopEditStage.unpark()
     }
 
@@ -282,7 +282,7 @@ Item {
     // scrolled out of view lands on the gallery's nearest edge; one not listed (a search, another page) on the panel's top.
     function publishTiles(): void {
         if (!root.present) {
-            DesktopEditStage.tiles = ({})
+            DesktopEditStage.setTiles(root.outputName, null)
             return
         }
         const listed = galleryView.visible && galleryView.height > 0
@@ -303,7 +303,7 @@ Item {
                 out[entry.key] = Qt.rect(root.bodyX + root.bodyWidth / 4, root.bodyY + root.cardHeight / 2, root.bodyWidth / 2, root.cardHeight)
             }
         }
-        DesktopEditStage.tiles = out
+        DesktopEditStage.setTiles(root.outputName, out)
     }
     Timer { id: tilesLater; interval: 120; onTriggered: root.publishTiles() }
     onShownChanged: tilesLater.restart()
@@ -335,7 +335,7 @@ Item {
                 implicitHeight: Math.round(32 * root.d)
                 materialIcon: "undo"
                 iconSize: Math.round(17 * root.d)
-                enabled: DesktopEditHistory.undoStack.length > 0
+                enabled: DesktopEditHistory.canUndo
                 opacity: enabled ? 1 : 0.35
                 Accessible.name: Translation.tr("Undo")
                 tooltip: Translation.tr("Undo")
@@ -346,7 +346,7 @@ Item {
                 implicitHeight: Math.round(32 * root.d)
                 materialIcon: "redo"
                 iconSize: Math.round(17 * root.d)
-                enabled: DesktopEditHistory.redoStack.length > 0
+                enabled: DesktopEditHistory.canRedo
                 opacity: enabled ? 1 : 0.35
                 Accessible.name: Translation.tr("Redo")
                 tooltip: Translation.tr("Redo")
@@ -500,89 +500,28 @@ Item {
                     Repeater {
                         id: galleryCards
                         model: ScriptModel { objectProp: "key"; values: root.filteredEntries }
-                        delegate: Rectangle {
+                        delegate: IrisWidgetPoster {
                             id: card
                             required property var modelData
-                            readonly property bool active: root.widgetEnabled(card.modelData.key)
-                            readonly property string shotUrl: portraits.url(card.modelData.key)
                             width: galleryGrid.cellW
                             height: root.cardHeight
-                            radius: IrisStyle.radiusTile
-                            color: cardMouse.containsMouse || cardMouse.activeFocus ? IrisStyle.fillHover
-                                : card.active ? IrisStyle.tintFill(IrisStyle.accent) : IrisStyle.fillQuiet
-                            border.width: cardMouse.activeFocus ? 1 : 0
-                            border.color: IrisStyle.accent
-
-                            MouseArea {
-                                id: cardMouse
-                                anchors.fill: parent
-                                anchors.rightMargin: removeKey.visible ? removeKey.width : 0
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                activeFocusOnTab: true
-                                Accessible.role: Accessible.Button
-                                Accessible.name: title.text
-                                Accessible.description: card.active ? Translation.tr("Quick controls") : Translation.tr("Add")
-                                Accessible.onPressAction: root.toggleWidget(card.modelData.key, card)
-                                Keys.onReturnPressed: root.toggleWidget(card.modelData.key, card)
-                                Keys.onSpacePressed: root.toggleWidget(card.modelData.key, card)
-                                onClicked: root.toggleWidget(card.modelData.key, card)
-                            }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: Math.round(8 * root.d)
-                                anchors.rightMargin: Math.round(4 * root.d)
-                                spacing: Math.round(6 * root.d)
-
-                                Item {
-                                    Layout.preferredWidth: Math.round(34 * root.d)
-                                    Layout.preferredHeight: width
-                                    IrisImage {
-                                        id: shot
-                                        anchors.fill: parent
-                                        source: card.shotUrl
-                                        fillMode: Image.PreserveAspectFit
-                                        visible: painted
-                                    }
-                                    IrisSquircle {
-                                        anchors.centerIn: parent
-                                        width: Math.round(30 * root.d)
-                                        height: width
-                                        visible: !shot.painted
-                                        glyph: card.modelData.glyph || "widgets"
-                                        tint: IrisStyle.identityOf(card.modelData.tint || "gray")
-                                    }
-                                }
-                                IrisText {
-                                    id: title
-                                    Layout.fillWidth: true
-                                    text: Translation.tr(card.modelData.name)
-                                    font.pixelSize: IrisStyle.typeLabel
-                                    font.weight: IrisStyle.weight(card.active ? Font.DemiBold : Font.Medium)
-                                    wrapMode: Text.WordWrap
-                                    maximumLineCount: 2
-                                    elide: Text.ElideRight
-                                }
-                                IrisIconButton {
-                                    id: removeKey
-                                    visible: card.active
-                                    implicitWidth: Math.round(28 * root.d)
-                                    implicitHeight: implicitWidth
-                                    materialIcon: "remove_circle_outline"
-                                    iconSize: Math.round(16 * root.d)
-                                    Accessible.name: Translation.tr("Remove %1").arg(title.text)
-                                    tooltip: Accessible.name
-                                    onClicked: root.removeWidget(card.modelData.key, card)
-                                }
-                                MaterialSymbol {
-                                    visible: !card.active
-                                    Layout.preferredWidth: Math.round(24 * root.d)
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: "add"
-                                    iconSize: Math.round(17 * root.d)
-                                    color: cardMouse.containsMouse ? IrisStyle.accent : IrisStyle.textSecondary
-                                }
+                            glyph: card.modelData.glyph || "widgets"
+                            tint: IrisStyle.identityOf(card.modelData.tint || "gray")
+                            picture: portraits.url(card.modelData.key)
+                            title: Translation.tr(card.modelData.name)
+                            chosen: root.widgetEnabled(card.modelData.key)
+                            Accessible.description: card.chosen ? Translation.tr("Quick controls") : Translation.tr("Add")
+                            Accessible.onPressAction: root.toggleWidget(card.modelData.key, card)
+                            onClicked: root.toggleWidget(card.modelData.key, card)
+                            tooled: card.chosen
+                            tools: IrisIconButton {
+                                implicitWidth: Math.round(28 * root.d)
+                                implicitHeight: implicitWidth
+                                materialIcon: "remove_circle_outline"
+                                iconSize: Math.round(16 * root.d)
+                                Accessible.name: Translation.tr("Remove %1").arg(card.title)
+                                tooltip: Accessible.name
+                                onClicked: root.removeWidget(card.modelData.key, card)
                             }
                         }
                     }

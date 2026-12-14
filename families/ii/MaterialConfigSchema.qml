@@ -17,7 +17,7 @@ JsonObject {
     property int glassOpacity: 72
     property int glassEdge: 8 // strength of the light on a native glass edge, %
     property bool framed: false // M3 bar and dock share a continuous desktop frame
-    property int factoryLook: 1 // the factory look a file was moved to (ConfigMigrations.js)
+    property int factoryLook: 2 // the factory look a file was moved to (ConfigMigrations.js)
     property JsonObject bar: JsonObject {
         // Options for bar.appearanceStyle === "pill": the morphing centre
         // island that replaces the bar and grows on hover.
@@ -664,15 +664,17 @@ JsonObject {
         property bool showPowerButtons: true
         property JsonObject appearance: JsonObject {
             property string density: "comfortable" // "comfortable" | "compact"
+            property string layout: "auto" // "auto" | "columns" | "stack"
             property real cardOpacity: 1.0 // Card surface opacity (0.3–1); content stays opaque
             property bool showCardTitles: true
         }
         property string subtitle: "" // Custom phrase under the welcome greeting
         property real widthRatio: 0.62 // Panel width as fraction of screen width (0.4–0.9)
+        property string savedLayout: "" // JSON snapshot before choosing a layout preset
         property JsonObject layout: JsonObject {
-            property list<string> left: ["welcome", "clock", "system", "github"]
-            property list<string> center: ["notifications", "todo"]
-            property list<string> right: ["media", "weather", "calendar"]
+            property list<string> left: ["welcome", "calendar", "github"]
+            property list<string> center: ["notifications", "media", "todo"]
+            property list<string> right: ["clock", "weather", "system"]
         }
         property JsonObject github: JsonObject {
             property string username: "" // GitHub user for the contributions widget. Empty disables fetching.
@@ -684,6 +686,8 @@ JsonObject {
         // "expressive": Android 16 tiles, the wide nav pane. "classic": v2.33's window (a header with who you are, the
         // search and the actions; the slim rail; every section one card). Same pages and options either way.
         property string design: "expressive"
+        property string density: "comfortable"
+        property string navigationWidth: "auto" // "auto" | "narrow" | "wide"
         // JSON-encoded [{label, pages:[int]}] — custom nav arrangement; "" = registry defaults.
         // String on purpose: property var inside JsonObject crashes the VME.
         property string categories: ""

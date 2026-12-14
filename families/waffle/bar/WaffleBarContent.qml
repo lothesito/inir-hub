@@ -29,19 +29,15 @@ Rectangle {
     readonly property real endPad: root.floating ? Looks.dp(6) : 0
     readonly property real _screenW: panelScreen?.width ?? Quickshell.screens[0]?.width ?? 1920
     readonly property real _screenH: panelScreen?.height ?? Quickshell.screens[0]?.height ?? 1080
-    color: root.glassActive ? "transparent" : Lattice.sheet
+    color: root.glassActive ? "transparent" : Lattice.taskbar
     clip: true
     radius: root.floating ? Looks.radius.large : 0
     implicitHeight: Looks.scaledBar(48, panelScreen)
 
-    PaletteFade {
-        anchors.fill: parent
-        target: root
-        active: root.visible && Looks.transition.enabled
-        topLeftRadius: root.topLeftRadius
-        topRightRadius: root.topRightRadius
-        bottomLeftRadius: root.bottomLeftRadius
-        bottomRightRadius: root.bottomRightRadius
+    // Animate the material, not a frozen copy of live tasks and status text.
+    Behavior on color {
+        enabled: Appearance.animationsEnabled && Looks.transition.enabled
+        ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
     }
 
     // Right-click context menu anchor (invisible, positioned at click)
@@ -103,8 +99,8 @@ Rectangle {
         forceBackdrop: !root.nativeBlurActive && Lattice.barBackdrop !== "off"
         wallpaperBackdropEnabled: Lattice.barBackdrop !== "off"
         radius: root.radius
-        fallbackColor: Lattice.sheet
-        overlayColor: Lattice.sheet
+        fallbackColor: Lattice.taskbar
+        overlayColor: Lattice.taskbar
         screenX: Looks.barGap
         screenY: root.barAtBottom ? (root._screenH - root.height - Looks.barGap) : Looks.barGap
         screenWidth: root._screenW
@@ -123,7 +119,7 @@ Rectangle {
         }
         color: root.glassActive
             ? (Looks.angelEverywhere ? Appearance.angel.colPanelBorder : Appearance.aurora.colTooltipBorder)
-            : Looks.colors.bg0Border
+            : Lattice.strokeSurface
         implicitHeight: 1
     }
 
@@ -142,29 +138,21 @@ Rectangle {
 
     BarGroupRow {
         id: appsRow
-        anchors.left: undefined
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.leftMargin: root.endPad
-
-        states: State {
-            name: "left"
-            when: Config.options?.waffles?.bar?.leftAlignApps ?? false
-            AnchorChanges {
-                target: appsRow
-                anchors.left: parent.left
-                anchors.horizontalCenter: undefined
-            }
+        spacing: Lattice.space2
+        readonly property bool leftAligned: Lattice.bar.leftAlignApps ?? false
+        readonly property real leftEdge: leftAligned ? root.endPad : bloatRow.x + bloatRow.width + Lattice.space3
+        readonly property real rightEdge: systemRow.x - Lattice.space3
+        x: leftAligned ? leftEdge : Math.max(leftEdge, Math.min(Math.round((root.width - width) / 2), rightEdge - width))
+        Behavior on x {
+            NumberAnimation { duration: Lattice.brisk; easing.type: Easing.BezierSpline; easing.bezierCurve: Lattice.glide }
         }
 
-        transitions: Transition {
-            AnchorAnimation { duration: Looks.transition.enabled ? Looks.transition.duration.medium : 0; easing.type: Easing.BezierSpline; easing.bezierCurve: Looks.transition.easing.bezierCurve.standard }
-        }
+        width: Math.min(implicitWidth, Math.max(0, rightEdge - leftEdge))
 
         StartButton {}
         SearchButton {}
-        TaskViewButton {}
-        WTaskbarSeparator { }
-        Tasks {}
+        TaskViewButton { outputName: root.panelScreen?.name ?? "" }
+        Tasks { Layout.fillWidth: true; Layout.minimumWidth: 0 }
     }
 
     BarGroupRow {
@@ -184,8 +172,6 @@ Rectangle {
         DesktopPeekButton {}
     }
 
-    // Floating, the bar is a pane of its own: the dark ring parts it from the wallpaper, the lit rim inside catches
-    // the light from above, as every Waffle Next surface does
     Rectangle {
         visible: root.floating
         z: 10
@@ -193,18 +179,7 @@ Rectangle {
         radius: root.radius
         color: "transparent"
         border.width: 1
-        border.color: root.glassActive ? Looks.colors.tooltipBorder : Looks.colors.ring
-    }
-    Rectangle {
-        visible: root.floating
-        z: 10
-        anchors.fill: parent
-        anchors.margins: 1
-        radius: Math.max(0, root.radius - 1)
-        color: "transparent"
-        border.width: 1
-        border.color: Looks.colors.rim
-        opacity: root.glassActive ? 0.6 : 1
+        border.color: Lattice.strokeSurface
     }
 
     component BarGroupRow: RowLayout {

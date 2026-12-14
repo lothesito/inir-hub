@@ -21,6 +21,9 @@ Item {
     property bool outlined: true
     property color outline: root.level === "layer" ? Lattice.strokeCard : Lattice.strokeSurface
     property bool blurred: root.level === "canvas" || root.level === "flyout"
+    /// The light it holds (LBloom); a card on a canvas has none of its own.
+    property bool lit: root.level !== "layer" && root.width > Lattice.s(160) && root.height > Lattice.s(90)
+    property point lightFrom: Qt.point(0.92, -0.06)
     readonly property bool glass: root.blurred && Lattice.glass
     readonly property real fit: Math.max(0, Math.min(root.radius, root.width / 2, root.height / 2))
 
@@ -41,7 +44,7 @@ Item {
 
     RectangularShadow {
         anchors.fill: plate
-        visible: root.elevation > 0 && root.width > 0
+        visible: Appearance.effectsEnabled && root.elevation > 0 && root.width > 0
         radius: root.fit
         blur: root.elevation
         spread: -root.elevation / 8
@@ -69,9 +72,14 @@ Item {
             compositorBacked: Lattice.blurs
             forceBackdrop: !Lattice.blurs && Lattice.backdrop !== "off"
             wallpaperBackdropEnabled: Lattice.backdrop !== "off"
-            fallbackColor: Lattice.neutral(Lattice.dark ? 0.17 : 0.975, 1)
+            fallbackColor: Qt.alpha(root.color, 1)
             overlayColor: fallbackColor
             auroraTransparency: Lattice.veilStrength
+        }
+        LBloom {
+            visible: root.lit
+            from: root.lightFrom
+            radii: Qt.vector4d(plate.topLeftRadius, plate.topRightRadius, plate.bottomRightRadius, plate.bottomLeftRadius)
         }
         border.width: root.outlined ? 1 : 0
         border.color: root.outline

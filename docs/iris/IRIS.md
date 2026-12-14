@@ -4,6 +4,16 @@ iRiS is the Island family. One Island sits on a screen edge and grows into whate
 
 ## The Island
 
+**iRiS Settings › Island › Pages › Expanded layout** chooses the original pages or **Dashboard**. The dashboard follows
+Caelestia's composition: weather and your profile above a vertical clock, calendar and resource meters, with a tall
+music card alongside. Its tabs open Dashboard, Media, Performance and Weather; the surrounding Island keeps its own
+position, frame, material and motion.
+
+**Island › Dashboard** adjusts the width and the order and visibility of the six cards. The reference arrangement
+uses six columns on a wide Island; a custom arrangement or a narrower screen reflows into two columns or one scrolling
+stack. Music controls share the existing player, and the calendar shares the sidebar's dates and event markers.
+Use arrow keys to move by day or week, Page Up/Down to change month, and Home to return to today.
+
 <!-- preview shot=iris-edge -->
 
 - It rests on the top, bottom, left or right edge: iRiS Settings › Island › Layout › Screen edge.
@@ -76,6 +86,8 @@ iRiS is the Island family. One Island sits on a screen edge and grows into whate
 Pieces are the small things around the Island: weather, notifications, sound, the microphone, timers, Now Playing, the tray, calendar, battery, network, vitals and more. Each piece has its own card under Settings › Bubbles & Cards, in its band (Status, Quick actions, Sound and media, Time and apps): its switch, where it sits and, for some, its icon. The bubbles beside the Island (Activity, Trailing, Utility) lead the page; the Trailing bubble's card picks what it shows and its icon. The spots are the four corners, the left and right edges, or Free, which floats it on the desktop.
 
 You can also move a bubble by holding it and dragging. Rings show where it can go: one at the end of each line, one where two lines start from the same empty corner, and one on the Island. A corner has two lines running out of its curve, one along the top or bottom and one down or up the side, and together they make one shape with the frame: the side line carries on from the corner's bubble, on its axis and at a line's spacing, so a bubble above, below or beside another joins it as one body, never two with a bulge each. Over a line, the line opens a gap where the bubble would land, and you can drop it before, between or after the bubbles there; that order is kept. With Settings › Bubbles › Snap to corners and edges off, only the Island takes it and it otherwise stays where you let go.
+
+While a bubble card is open, on-screen level feedback and Island notices use the free space below or above the card instead of covering its controls. They keep clear of the frame and other open bodies; when the card closes, feedback returns to the Island.
 
 The Dock is set under iRiS Settings › Dock:
 
@@ -157,6 +169,8 @@ Open Settings with **Super+,**. Prism opens over the desktop or as a window, fol
 - **Controls:** Related settings are grouped under a title. Descriptions and reasons a setting is unavailable stay readable when its control is disabled. Drag a level to preview its value and release to keep it. Pin a setting to keep it in the sidebar and on Home, or use its reset arrow to restore the default. Ctrl+Z and Ctrl+Shift+Z undo and redo settings changes. Display changes ask for confirmation and revert on timeout.
 - **Home and side column:** Home holds wallpaper, sound, brightness and editable **Every day** shortcuts. The right column can show the current page's changes, tips, media and other blocks. Its **Customize** link opens its settings. **Home › Settings window › Layout** switches among Prism, Classic, Folio and v2.33.
 
+An opened Settings view stays ready for another visit for up to ten minutes after closing, or until memory pressure releases it. Closing during its first construction cancels that work. Hidden rows and previews rest; reopening reads the current settings, including changes made elsewhere. Optional reset, note and unpin controls appear only where they are needed, with the same layout and actions.
+
 The classic Settings appears over the desktop or as a window: the button beside the close button switches, as does Home › Settings window › Opens as. The layout is Classic or Folio, from the island at the top of the window or Home › Settings window › Layout. v2.33 on that island, or Home › Settings window › Original design, draws Settings as it looked in v2.33 (marks on coloured plates, each area's groups in one list, a sidebar without captions) with every page and option of today still in it. Every layout shows an area as one page: its groups open, each control in its own row, with a live preview where the area has one. Rows people rarely touch wait behind Fine-tune at the foot of their group, and groups that are all fine-tuning wait together behind one Fine-tune at the foot of the area. Fine-tune never hides whether a thing shows, where it sits or its icon. A surface's own look, material and motion sit on its page (the Control Center's on Control Center, the dock's on Dock), and Style keeps what the whole shell shares.
 
 The sidebar lists these areas, in this order:
@@ -173,3 +187,9 @@ The sidebar lists these areas, in this order:
 - Sources, Community Hub
 
 Ctrl+F searches every option. Ctrl+Up and Ctrl+Down move between areas. Back and forward are the mouse side buttons, Alt+Left and Alt+Right, or Ctrl+[ and Ctrl+].
+
+## Jay compositor
+
+Island, Dock, bubbles, OSD, banners and desktop context use the native window state; workspace controls remain unavailable until workspace actions are supported.
+
+On Jay, Settings exposes supported window, input and graphics configuration through the family’s native controls. Display exposes the active monitor’s tearing policy and, when supported by the monitor, variable refresh policy. Changes apply immediately through Jay and are saved as output-specific TOML rules when the compatible iNiR accelerator is installed. With an older accelerator, monitor policy changes apply to the current session only; other configuration controls wait for the updated helper. Graphics defaults are separate from the active monitor’s policy; other per-device and output options remain in Jay’s Control Center. Settings preserves existing TOML rules and shortcuts. Changes take effect on Jay’s reload; options that require a new login are marked in their descriptions.

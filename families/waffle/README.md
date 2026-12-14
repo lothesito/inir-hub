@@ -1,6 +1,6 @@
 ## Waffle
 
-A recreation of Windoes. It's WIP!
+Waffle uses iNiR palettes, wallpaper colours and desktop effects. Configure the taskbar, themes and accent under Settings → Personalization.
 
 - If you install illogical-impulse fully, you can press Super+Alt+W to switch to this style.
 - If you're just copying the Quickshell config, run the shell as usual (`inir start`) then run `inir panelFamily cycle`

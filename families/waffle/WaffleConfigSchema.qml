@@ -6,6 +6,7 @@ import Quickshell.Io
 JsonObject {
     property JsonObject settings: JsonObject {
         property bool useMaterialStyle: false
+        property string navigation: "auto" // "auto" | "expanded" | "compact"
     }
     property JsonObject modules: JsonObject {
         property bool sidebarLeft: false
@@ -16,6 +17,7 @@ JsonObject {
         property bool widgets: true
     }
     property JsonObject tweaks: JsonObject {
+        property bool illustratedEmptyStates: false
         property bool smootherMenuAnimations: true
         property bool switchHandlePositionFix: true
     }
@@ -129,7 +131,7 @@ JsonObject {
     }
     property JsonObject bar: JsonObject {
         property bool bottom: true
-        property bool floating: true // a rounded pane a gap off its edge; false docks it flat on the edge
+        property bool floating: false // a rounded pane a gap off its edge; false docks it flat on the edge
         property bool leftAlignApps: false
         property bool monochromeIcons: false
         property bool tintTrayIcons: false
@@ -170,7 +172,7 @@ JsonObject {
         }
         property JsonObject clock: JsonObject {
             property string style: "default" // "default", "minimal", "analog"
-            property string position: "center" // "center", "topLeft", "bottomLeft"
+            property string position: "topCenter" // "topCenter", "center", "topLeft", "bottomLeft"
         }
         property JsonObject notifications: JsonObject {
             property bool enable: false
@@ -210,6 +212,9 @@ JsonObject {
     property JsonObject startMenu: JsonObject {
         property string sizePreset: "normal" // mini, compact, normal, large, wide
         property real scale: 1.0 // Start menu scale (0.8 - 1.5)
+        property string layout: "balanced" // "balanced" | "pinned" | "apps"
+        property int columns: 6
+        property bool showLabels: true
     }
     property JsonObject behavior: JsonObject {
         property bool allowMultiplePanels: false // Allow multiple panels open at once (for screenshots)

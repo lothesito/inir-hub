@@ -45,14 +45,16 @@ Singleton {
         wallpaper: { glyph: "wallpaper", tint: "teal" },
         motion: { glyph: "animation", tint: "pink" },
         bar: { name: "Island", glyph: "smart_button", tint: "indigo" },
+        islandLive: { subtitle: "The open Island's pages, live activities and the notices it shows", name: "Island activity", glyph: "stream", tint: "indigo" },
         dock: { glyph: "dock_to_bottom", tint: "blue" },
         bubbles: { name: "Bubbles", glyph: "bubble_chart", tint: "pink" },
+        bubbleKinds: { subtitle: "What each bubble shows and does", name: "Each bubble", glyph: "category", tint: "pink" },
         desktop: { glyph: "desktop_windows", tint: "amber" },
         widgets: { glyph: "widgets", tint: "amber" },
         // The compositor's pages (cluster 5), in the order of `order`. A lead with a colon names a compositor row.
         display: { name: "Displays", glyph: "desktop_windows", tint: "amber", cluster: 5, order: 0 },
         layout: { subtitle: "Gaps, columns and the room iRiS keeps", name: "Layout", glyph: "view_column_2", tint: "teal", cluster: 5, order: 1 },
-        windows: { subtitle: "App rules, borders and corners", glyph: "select_window", tint: "blue", cluster: 5, order: 2 },
+        windows: { subtitle: "Borders, corners and app rules", glyph: "select_window", tint: "blue", cluster: 5, order: 2 },
         glass: { subtitle: "Blur behind windows and the compositor's effects", name: "Glass & effects", glyph: "blur_on", tint: "violet", cluster: 5, order: 3 },
         movement: { subtitle: "How windows open, close and slide", name: "Movement", glyph: "animation", tint: "pink", cluster: 5, order: 4 },
         keyboard: { subtitle: "Layouts, repeat and how keys type", name: "Keyboard", glyph: "keyboard", tint: "indigo", cluster: 5, order: 5 },
@@ -61,7 +63,7 @@ Singleton {
         controlCenter: { glyph: "toggle_on", tint: "green" },
         spotlight: { glyph: "search", tint: "orange" },
         orbit: { glyph: "grid_view", tint: "violet" },
-        capture: { name: "Screenshots & Recording", glyph: "screenshot_region", tint: "orange" },
+        capture: { name: "Screenshots", glyph: "screenshot_region", tint: "orange" },
         player: { name: "Now Playing", glyph: "music_note", tint: "red" },
         anime: { glyph: "live_tv", tint: "pink" },
         notifications: { glyph: "notifications", tint: "red" },
@@ -92,6 +94,19 @@ Singleton {
             { id: "glass", groups: ["Glass behind apps", "Effects"] },
             { id: "movement", groups: ["Movement"] }
         ],
+        // Island was sixteen groups on one page: how it looks and rests stays Island; what it opens on and what it
+        // tells you (pages, live activities, notices) is a page of its own after it.
+        bar: [
+            { id: "bar", groups: [] },
+            { id: "islandLive", groups: ["Pages", "Desktop page", "Player page", "Shelf", "Live activities", "Notices", "Connections"] }
+        ],
+        // Bubbles listed every bubble under the shared ones (some thirty groups): where they sit and what they share
+        // stays Bubbles; each bubble's own groups, band by band, are Each bubble.
+        bubbles: [
+            { id: "bubbles", groups: [] },
+            { id: "bubbleKinds", groups: [].concat(...Array.from(IrisOptions.groupBands.bubbles ?? [])
+                .filter(band => ["Status", "Quick actions", "Sound and media", "Time and apps"].includes(String(band.title))).map(band => band.groups)) }
+        ],
         keyboard: [
             { id: "keyboard", groups: [], head: "Keyboard" },
             { id: "pointer", groups: ["Mouse", "Trackpad", "Pointer", "Hot corners"] }
@@ -119,6 +134,27 @@ Singleton {
         player: { tiles: [["background.edgeWidgets.organic.enable", "graphic_eq"], ["background.edgeWidgets.organic.audioReactive", "equalizer"]] },
         anime: { scene: "anime", tiles: [["iris.bubbles.extras.anime.enable", "live_tv"], ["iris.bubbles.extras.watching.enable", "play_circle"], ["iris.appearance.anime.enabled", "palette"]] }
     })
+    // What a page shows of others: the few rows people come for, by group and name, each group with the page that
+    // holds the rest. The same rows, never copies: a change here is the change there.
+    readonly property var essentials: ({
+        appearance: { after: "Presets", groups: [
+            { title: "Colour", page: "colour", rows: ["Scheme/Scheme", "Accent/System accent", "Accent/Accent hue", "Highlight/Highlight", "Highlight/Highlight hue", "Intensity/Intensity"] },
+            { title: "Surfaces", page: "surfaces", rows: ["Material/Material", "Glass/Glass", "Glass/Tint", "Texture/Texture", "Light/Light"] },
+            { title: "Shape", page: "surfaces", group: "Shape", glyph: "rounded_corner", rows: ["Shape/Corners", "Shape/Spacing", "bar:Shape/All shapes", "Shape/Bubble shape", "bar:Shape/Island shape", "Shape/Dock shape", "Frame/Close the shell around the screen"] },
+            { title: "Type & icons", page: "typeIcons", rows: ["Faces/Pairing", "Text/Size", "Text/Weight", "Icons/Icon pack", "Icons/Shape"] }
+        ] }
+    })
+    function essentialsOf(id: string): var {
+        return Array.from(root.essentials[id]?.groups ?? []).map(entry => {
+            // "page:Group/Name" names a row that lives elsewhere than the group's own page.
+            const find = name => {
+                const at = name.indexOf(":")
+                return root.rowsOf(at < 0 ? entry.page : name.slice(0, at)).find(row => row.section + "/" + row.label === name.slice(at + 1))
+            }
+            return { title: entry.title, glyph: String(entry.glyph ?? root.page(entry.page).glyph), more: { page: entry.page, group: String(entry.group ?? "") },
+                rows: entry.rows.map(find).filter(row => row !== undefined) }
+        }).filter(group => group.rows.length > 0)
+    }
     // The page a row of IrisOptions' `section`, group `group` lives on.
     function pageOf(section: string, group: string): string {
         const list = root.chapters[section]
@@ -171,13 +207,15 @@ Singleton {
     // The pages whose rows the compositor in use shows none of (Glass on one without blur): left out, never drawn
     // empty. A string, so the page list is rebuilt only when the set itself changes.
     readonly property string bareCompositorPages: {
-        const seen = ({})
-        for (const row of root.rows) {
-            if (!row.spec || row.spec.notice) continue
-            if (!(row.page in seen)) seen[row.page] = false
-            if (!seen[row.page] && IrisOptions.shown(row.spec)) seen[row.page] = true
+        const bare = []
+        // Only compositor pages consume this result. Looking at unrelated
+        // settings would also subscribe the sidebar to their visibility.
+        for (const id of Object.keys(root.dress)) {
+            if (root.dress[id].cluster !== 5) continue
+            const rows = root.pageRows(id).filter(row => row.spec && !row.spec.notice)
+            if (rows.length > 0 && !rows.some(row => IrisOptions.shown(row.spec))) bare.push(id)
         }
-        return Object.keys(seen).filter(id => !seen[id]).sort().join(",")
+        return bare.sort().join(",")
     }
 
     // ── Rows. Every IrisOptions row once, as a line of the chart: its spec, the page and group it lives in, the key
@@ -209,7 +247,7 @@ Singleton {
     readonly property var rows: {
         const out = []
         let designPlaced = false
-        for (let spec of IrisOptions.settings) {
+        for (let spec of IrisOptions.settingsRows) {
             if (spec.mirror || (spec.section === "general" && spec.group === "Every day") || root.unworn.includes(String(spec.path ?? ""))) continue
             if (root.designRowOf(spec)) {
                 if (!designPlaced) { out.push(root.designRow); designPlaced = true }
@@ -260,7 +298,7 @@ Singleton {
     }
 
     function page(id: string): var { return root.pages.find(entry => entry.pageId === id) ?? root.pages[0] }
-    function find(path: string): var { return root.rows.find(row => row.path === path) ?? null }
+    function find(path: string): var { return root.rowIndex.byPath[path] ?? null }
     // What a page's head says: the machine's own facts only (the charge, what the screen can). A row's value is said by
     // its row on the same page, never again as a figure over it (his 11-17: "datos repetidos").
     function leadOf(page: var): var { return root.factsOf(String(page?.pageId ?? "")) }
@@ -282,12 +320,35 @@ Singleton {
         return IrisStyle.accentTone(Math.max(0, order.indexOf(chapter)) / Math.max(1, order.length - 1))
     }
     function hueOf(id: string): color { return root.chapterTone(String(root.page(id)?.chapter ?? "")) }
+    // A chapter's mark: the glyph the Sections list shows for it.
+    function chapterGlyph(chapter: string): string {
+        return String(IrisOptions.navChoices.find(choice => String(choice.value) === chapter)?.glyph ?? "folder")
+    }
+    // Pages whose whole subject one switch turns off: the sidebar says "Off" beside them while it is off.
+    readonly property var switches: ({ dock: "iris.dock.enable", anime: "iris.bubbles.extras.anime.enable" })
+    function isOff(id: string): bool {
+        const _ = root.revision
+        const path = root.switches[id]
+        return path !== undefined && Config.getNestedValue(path, true) === false
+    }
     function inGroup(group: string): var { return root.pages.filter(page => page.group === group) }
     function shown(row: var): bool {
         const _ = root.revision
         return row.virtual ? true : IrisOptions.shown(row.spec)
     }
-    function rowsOf(id: string): var { return root.rows.filter(row => row.page === id && !row.onStage && root.shown(row)) }
+    // Index immutable row identities once, not on every page/layout lookup.
+    readonly property var rowIndex: {
+        const byPage = Object.create(null)
+        const byPath = Object.create(null)
+        for (const row of root.rows) {
+            if (!byPage[row.page]) byPage[row.page] = []
+            byPage[row.page].push(row)
+            if (!(row.path in byPath)) byPath[row.path] = row
+        }
+        return { byPage: byPage, byPath: byPath }
+    }
+    function pageRows(id: string): var { return root.rowIndex.byPage[id] ?? [] }
+    function rowsOf(id: string): var { return root.pageRows(id).filter(row => !row.onStage && root.shown(row)) }
     // A page's groups, in IrisOptions' order, each with the rows it shows now.
     function sectionsOf(id: string): var {
         const out = []
@@ -302,8 +363,8 @@ Singleton {
     function layoutOf(id: string): var {
         const _ = root.revision
         const out = []
-        for (const row of root.rows) {
-            if (row.page !== id || row.onStage || !(row.virtual || IrisOptions.fits(row.spec))) continue
+        for (const row of root.pageRows(id)) {
+            if (row.onStage || !(row.virtual || IrisOptions.fits(row.spec))) continue
             let group = out.find(entry => entry.title === row.section)
             if (!group) { group = { title: row.section, rows: [] }; out.push(group) }
             group.rows.push(row)
@@ -377,25 +438,35 @@ Singleton {
     // Changed: the row left its factory value. Restorable: Restore defaults may put it back (iRiS's own keys).
     function changed(row: var): bool { const _ = root.revision; return !root.virtual(row) && IrisOptions.changed(row.spec) }
     function restorable(row: var): bool { const _ = root.revision; return !root.virtual(row) && IrisOptions.modified(row.spec) }
-    function changedOf(id: string): var { return root.rows.filter(row => row.page === id && root.changed(row)) }
+    function changedOf(id: string): var { return root.pageRows(id).filter(row => root.changed(row)) }
     // What Restore defaults would put back on a page (iRiS's own keys; shared ones stay as the person set them).
-    function restorableOf(id: string): int { return root.rows.filter(row => row.page === id && root.restorable(row)).length }
+    function restorableOf(id: string): int { return root.pageRows(id).filter(row => root.restorable(row)).length }
     // What differs from the factory, for the rail and the Changes page. Reading it walks every row (~12 ms over 1695),
     // so it is read only while Prism is on screen and once a burst of writes settles: as a binding it ran on every write
     // anywhere in the shell, Prism closed or not, and on every wheel notch (11-07).
     property bool watching: false
     property var changes: []
-    function refreshChanges(): void { root.changes = root.rows.filter(row => root.changed(row)) }
+    function refreshChanges(): void {
+        const next = root.rows.filter(row => root.changed(row))
+        const previous = root.changes
+        // Rows are replaced when their registry changes. Compare references,
+        // not keys: an updated row must reach its consumers even at the same path.
+        if (next.length === previous.length && next.every((row, i) => row === previous[i])) return
+        root.changes = next
+    }
     // Each visit reads the compositor's own settings again (windows, input, screens): they change outside the shell.
-    onWatchingChanged: if (root.watching) { CompositorConfig.ensure(); root.refreshChanges() }
+    onWatchingChanged: {
+        if (root.watching) { CompositorConfig.ensure(); root.refreshChanges() }
+        else changesLater.stop()
+    }
     onRowsChanged: if (root.watching) changesLater.restart()
     Connections {
         target: Config
         enabled: root.worn && root.watching
         function onRevisionChanged() { changesLater.restart() }
     }
-    Timer { id: changesLater; interval: 150; onTriggered: root.refreshChanges() }
-    function restore(id: string): void { IrisOptions.restore(root.rows.filter(row => row.page === id && !root.virtual(row)).map(row => row.spec)) }
+    Timer { id: changesLater; interval: 150; onTriggered: if (root.watching && root.worn) root.refreshChanges() }
+    function restore(id: string): void { IrisOptions.restore(root.pageRows(id).filter(row => !root.virtual(row)).map(row => row.spec)) }
     function restoreRow(row: var): void { IrisOptions.restore([row.spec]) }
 
     function say(row: var, value: var): string {
@@ -407,7 +478,7 @@ Singleton {
     // The picture a group's module wears among its rows: the drawn keyboard where a row of the group is drawn by it,
     // else null. Prism shows no scene.
     function figureOf(id: string, group: string): var {
-        const keyRow = root.rows.find(row => row.onStage && row.page === id && row.section === group && root.shown(row))
+        const keyRow = root.pageRows(id).find(row => row.onStage && row.section === group && root.shown(row))
         return keyRow ? { keys: true, row: keyRow } : null
     }
     // Which group of a page wears the keyboard: the first one it belongs to.

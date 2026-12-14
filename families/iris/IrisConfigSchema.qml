@@ -48,7 +48,7 @@ JsonObject {
     }
     property JsonObject desktopMenu: JsonObject {
         property bool wallpaper: true // The wallpaper at the head of the right-click menu
-        property list<string> items: ["widgets", "customize", "screenshot", "terminal", "settings", "restart"]
+        property list<string> items: ["widgets", "customize", "screenshot", "terminal", "settings", "restart", "poweroff", "reboot", "logout"]
     }
     property JsonObject dock: JsonObject {
         property bool enable: true
@@ -80,11 +80,12 @@ JsonObject {
         property string darkStyle: "style" // Dark's: "style" (the style's own night) or "ink" (washi, a sumi night paper)
         property bool followTheme: true // with a colour theme chosen, the shell wears its accent, highlight and material
         property bool materialForApps: true // with the wallpaper colour theme, terminals and apps sit on the shell's material
+        property bool pureBlackApps: false // Black dark material: opt in to exact black app paper instead of the soft night floor
         property bool accentForApps: true // with the wallpaper colour theme, apps take the shell's own accent when it has one
         property string controlPlate: "none" // rows of round controls: "none", "veil", "glass" or "solid" (IrisControlPlate)
         // What the material is drawn as: "solid" (Ricelin's card), "aurora", "angel", "regalia", "flat", "afterglow", "leak" or "streak".
         property string texture: "flat"
-        property int factoryLook: 4 // the factory look a file was moved to (ConfigMigrations.js)
+        property int factoryLook: 5 // the factory look a file was moved to (ConfigMigrations.js)
         // Afterglow: grade "dusk", "cyber", "fog", "acid" or "wallpaper"; the rest 0..100 %; wallpaper grades the desktop too.
         property JsonObject afterglow: JsonObject {
             property string grade: "dusk"
@@ -206,7 +207,9 @@ JsonObject {
         // the tweaks.
         property JsonObject theme: JsonObject {
             // The material itself: "black", "graphite", "midnight" or "wallpaper".
-            property string surface: "black"
+            property string surface: "wallpaper"
+            // Independent material for Designs that offer their own surface or the palette solver.
+            property string designSurface: "design"
             property int fill: 100      // neutral fills: groups, hover, pressed
             property int lines: 100     // hairlines and borders
             property int contrast: 100  // secondary and tertiary text
@@ -247,7 +250,7 @@ JsonObject {
         property string settingsHost: "overlay"
         // Prism's side column (profile, Changes, Now Playing): "auto" gives the page its room, "open" or "closed" is the person's.
         property string settingsRail: "auto"
-        property list<string> settingsNav: ["hub", "look", "islandDock", "desk", "compositor", "tools", "media", "notifications", "devices", "lockLogin", "foot"]
+        property list<string> settingsNav: ["hub", "look", "notifications", "compositor", "islandDock", "desk", "devices", "lockLogin", "tools", "media", "foot"]
         property list<string> settingsAside: ["profile", "page", "player"]
         property string settingsPlayer: "cover"
         // How iRiS Settings lays its page: "classic" or "folio" (a Design with its own page keeps it).
@@ -269,6 +272,7 @@ JsonObject {
         // "iris" draws the primitives as they are; a Theme may choose another when it is applied.
         property string design: "iris"
         property JsonObject glass: JsonObject {
+            property string fillStyle: "adaptive"
             property string mode: "off" // "off" (the flat plate, the factory's since his 11-07), "wallpaper" (the output's wallpaper, blurred), "liquid" (bent through a lens, appearance.liquid) or "compositor" (Niri blurs what is below)
             property int tint: 58       // how much of the material stays over the glass, 0-100
             property int blur: 100      // wallpaper glass blur, % of the maximum
@@ -331,6 +335,9 @@ JsonObject {
         // Expanded Island: page width (px) and its navigation, in order (media, activity, desktop,
         // tray, tools, focus, today, controls, settings).
         property int pageWidth: 440
+        property string expandedLayout: "pages" // "pages" or the compact "dashboard"
+        property int dashboardWidth: 840
+        property list<string> dashboardCards: ["weather", "profile", "clock", "calendar", "resources", "media"]
         property list<string> navItems: ["media", "activity", "desktop", "shelf", "weather", "calendar", "vitals", "tray", "tools", "focus", "today", "controls", "settings"]
         property string design: "halo" // the Island's design: "halo", "ledger" or "tiles"
         property bool designFace: true // a worn Design that brings an Island face draws the resting Island; off, `design` does
@@ -522,7 +529,7 @@ JsonObject {
         property bool suggestive: false // swimsuits, lingerie, fan service in online results
     }
     property JsonObject player: JsonObject {
-        property bool roundCover: false
+        property string cover: "melt" // how a cover leads its card: melt (comes apart toward the words) | tile | round
         property bool artworkBackground: true
         // What the media bubble becomes: a card floating out of it, or the Island page.
         property string bubbleOpens: "card"

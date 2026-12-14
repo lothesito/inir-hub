@@ -29,7 +29,7 @@ WSettingsPage {
     readonly property string sort: Config.options?.hub?.sort ?? "popular"
     readonly property bool grid: (Config.options?.hub?.view ?? "list") === "grid"
     readonly property var shown: Hub.sorted(Hub.items.filter(item => Hub.matches(item, root.kind, root.query, root.filter === "installed")
-        && (root.filter !== "updates" || Hub.stateOf(item) === "update")), root.sort)
+        && (root.filter !== "updates" || (Hub.stateOf(item) === "update" || Boolean(item.reachReview)))), root.sort)
     readonly property var listed: root.shown.slice(0, root.shownCount)
     readonly property var opened: root.openId.length > 0 ? Hub.find(root.openId) : null
     readonly property bool hasStats: Hub.items.some(item => item.downloads !== undefined || Hub.votes(item) > 0)
@@ -41,7 +41,16 @@ WSettingsPage {
     readonly property var permissionGlyphs: ({ process: "terminal", network: "globe-search", files: "folder", inject: "wand" })
     readonly property var kindGlyphs: ({ widget: "board", theme: "paint-bucket", "iris-theme": "wand", webapp: "globe-search", component: "apps", design: "wand" })
 
-    Component.onCompleted: Hub.ensureLoaded()
+    Component.onCompleted: {
+        Hub.ensureLoaded()
+        if (Hub.requestedId.length > 0) root.openId = Hub.takeRequest()
+    }
+    Connections {
+        target: Hub
+        function onRequestedIdChanged(): void {
+            if (Hub.requestedId.length > 0) root.openId = Hub.takeRequest()
+        }
+    }
     onOpenIdChanged: root.contentY = 0
     onKindChanged: root.shownCount = 40
     onFilterChanged: root.shownCount = 40
@@ -49,6 +58,8 @@ WSettingsPage {
     onSortChanged: root.shownCount = 40
 
     function actionOf(item: var): var {
+        if (typeof Hub.reviewOf === "function" && Hub.reviewOf(item) && !Hub.busy[item.id])
+            return { text: Translation.tr("Review update"), accent: true, run: () => root.openId = item.id }
         switch (Hub.stateOf(item)) {
         case "installing": return { text: Translation.tr("Installing…"), busy: true }
         case "updating": return { text: Translation.tr("Updating…"), busy: true }
@@ -57,6 +68,7 @@ WSettingsPage {
         case "pulled": return { text: Translation.tr("Remove"), run: () => Hub.remove(item.id) }
         case "blocked": return { text: Translation.tr("Pulled") }
         case "update": return { text: Translation.tr("Update"), accent: true, run: () => Hub.update(item.id) }
+        case "offline": return { text: Translation.tr("Offline") }
         case "conflict": return { text: Translation.tr("Name taken") }
         case "incompatible": return { text: Translation.tr("Needs iNiR %1").arg(item.minInir) }
         case "get": return { text: Translation.tr("Get"), accent: true, run: () => Hub.install(item.id) }
@@ -135,8 +147,8 @@ WSettingsPage {
             }
         }
         WButton {
-            visible: Hub.updates > 0
-            text: Translation.tr("Update all (%1)").arg(Hub.updates)
+            visible: (Hub.readyUpdates ?? Hub.updates) > 0
+            text: Translation.tr("Update all (%1)").arg(Hub.readyUpdates ?? Hub.updates)
             colBackground: Looks.colors.accent
             colBackgroundHover: Looks.colors.accentHover
             colForeground: Looks.colors.accentFg
@@ -250,16 +262,10 @@ WSettingsPage {
         visible: !Hub.loaded || (root.opened === null && root.shown.length === 0
             && !(Hub.items.length === 0 && (!Hub.online || Hub.error.length > 0)))
         spacing: Looks.dp(8)
-        FluentIcon {
+        LEmpty {
             Layout.alignment: Qt.AlignHCenter
             icon: !Hub.loaded ? "arrow-sync" : root.query.length > 0 ? "search" : "store-microsoft"
-            implicitSize: Looks.dp(36)
-            color: Looks.colors.subfg
-        }
-        WText {
-            Layout.alignment: Qt.AlignHCenter
-            color: Looks.colors.subfg
-            text: !Hub.loaded ? Translation.tr("Reading the hub…")
+            title: !Hub.loaded ? Translation.tr("Reading the hub…")
                 : root.query.length > 0 ? Voice.miss(Translation.tr("Nothing matches “%1”").arg(root.query), root.query)
                 : root.filter === "installed" ? Translation.tr("Nothing installed from the hub yet")
                 : Translation.tr("Nothing here yet")
@@ -763,6 +769,7 @@ WSettingsPage {
     component ItemPage: ColumnLayout {
         id: page
         property var item
+        readonly property var review: typeof Hub.reviewOf === "function" ? Hub.reviewOf(page.item) : null
         spacing: Looks.dp(12)
 
         WBorderlessButton {
@@ -773,6 +780,24 @@ WSettingsPage {
                 WText { text: Translation.tr("Hub"); font.pixelSize: Looks.font.pixelSize.normal }
             }
             onClicked: root.openId = ""
+        }
+
+        WSettingsCard {
+            visible: page.review !== null
+            title: Translation.tr("Review update")
+            icon: "shield"
+            WText {
+                Layout.fillWidth: true
+                text: typeof Hub.reviewText === "function" ? Hub.reviewText(page.item) : ""
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+            WButton {
+                visible: Boolean(page.review?.token)
+                enabled: !Hub.busy[page.item?.id]
+                text: Translation.tr("Approve update")
+                onClicked: Hub.approveUpdate(page.item)
+            }
         }
 
         WSettingsInfoBar {
@@ -809,10 +834,23 @@ WSettingsPage {
                     }
                     WText {
                         Layout.fillWidth: true
-                        visible: Array.from(page.item?.authors ?? []).length > 0
+                        visible: typeof Hub.authorLinks !== "function" && Array.from(page.item?.authors ?? []).length > 0
                         text: Translation.tr("By %1").arg(Array.from(page.item?.authors ?? []).join(", "))
                         font.pixelSize: Looks.font.pixelSize.normal
                         color: Looks.colors.subfg
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Looks.dp(4)
+                        Repeater {
+                            model: typeof Hub.authorLinks === "function" ? Hub.authorLinks(page.item) : []
+                            delegate: WBorderlessButton {
+                                required property var modelData
+                                text: modelData.text
+                                Accessible.name: modelData.text
+                                onClicked: Qt.openUrlExternally(modelData.url)
+                            }
+                        }
                     }
                     Stats {
                         Layout.topMargin: Looks.dp(2)
@@ -830,6 +868,7 @@ WSettingsPage {
                         Layout.topMargin: Looks.dp(10)
                         spacing: Looks.dp(8)
                         ActionButton {
+                            visible: page.review === null
                             item: page.item
                         }
                         WBorderedButton {
@@ -843,7 +882,7 @@ WSettingsPage {
                             onClicked: Qt.openUrlExternally(page.item.page)
                         }
                         WBorderlessButton {
-                            visible: Hub.reportUrl(page.item).length > 0
+                            visible: typeof Hub.supportLinks !== "function" && Hub.reportUrl(page.item).length > 0
                             implicitHeight: Looks.dp(32)
                             contentItem: WText {
                                 text: Translation.tr("Report")
@@ -853,6 +892,15 @@ WSettingsPage {
                                 verticalAlignment: Text.AlignVCenter
                             }
                             onClicked: Qt.openUrlExternally(Hub.reportUrl(page.item))
+                        }
+                        Repeater {
+                            model: typeof Hub.supportLinks === "function" ? Hub.supportLinks(page.item) : []
+                            delegate: WBorderedButton {
+                                required property var modelData
+                                text: modelData.text
+                                Accessible.name: modelData.text
+                                onClicked: Qt.openUrlExternally(modelData.url)
+                            }
                         }
                     }
                     // What people think of it, and the person's own say: a vote, the reactions it has (a tap gives or takes

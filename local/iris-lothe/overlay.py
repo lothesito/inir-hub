@@ -19,6 +19,10 @@ FILES = ('edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml',
          'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml',
          'field/IrisField.qml', 'field/IrisGlassSource.qml', 'widgets/IrisWidgetFace.qml',
          'control/IrisQuickPanel.qml', 'control/IrisControlGrid.qml', 'pieces/IrisPieces.qml')
+# The Hub moved the wallpaper preview into a separate component in 2.33.177.
+STAGE = 'edit/IrisThemeStage.qml'
+if (PLUGIN / STAGE).is_file():
+    FILES += (STAGE,)
 RECORD = STATE / 'current.json'
 
 
@@ -43,8 +47,15 @@ def snapshot(path):
 
 
 def patch(stage):
-    for file in ('10-geometry.patch', '20-cards.patch', '30-clock.patch', '40-idle.patch', '50-glass.patch',
-                 '60-blur.patch', '70-controls.patch', '80-clock-open.patch', '90-icons.patch'):
+    if (stage / STAGE).is_file():
+        # The native lens already loads only its chosen effect. Keep that implementation.
+        patches = ('177-gallery.patch', '40-idle.patch', '177-island.patch', '50-glass.patch',
+                   '177-blur.patch', '70-controls.patch', '90-icons.patch')
+    else:
+        patches = ('10-geometry.patch', '20-cards.patch', '30-clock.patch', '40-idle.patch',
+                   '50-glass.patch', '60-blur.patch', '70-controls.patch', '80-clock-open.patch',
+                   '90-icons.patch')
+    for file in patches:
         cmd = ['git', 'apply', '--no-index', '-p3']
         def fits(*options):
             return subprocess.run([*cmd, '--check', *options, BASE / file],

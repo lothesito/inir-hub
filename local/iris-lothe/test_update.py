@@ -29,8 +29,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ['edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml',
                  'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml',
                  'field/IrisField.qml', 'field/IrisGlassSource.qml', 'widgets/IrisWidgetFace.qml',
-                 'control/IrisQuickPanel.qml', 'control/IrisControlGrid.qml', 'pieces/IrisPieces.qml']:
-        stock = subprocess.check_output(['/usr/bin/git', 'show', '71212dbceded6525e54ba1fe66fede80228823a8:families/iris/'+name], cwd=repo)
+                 'control/IrisQuickPanel.qml', 'control/IrisControlGrid.qml', 'pieces/IrisPieces.qml', 'edit/IrisThemeStage.qml']:
+        stock = subprocess.check_output(['/usr/bin/git', 'show', 'edfd44bcd7a6761308c28aaae3155e9fa5177c11:families/iris/'+name], cwd=repo)
         dest = home/'stock'/name
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(stock)
@@ -54,6 +54,10 @@ if [[ "$*" == *"lock status" ]]; then echo "$LOCK"; else echo "$*" >>"$HOME/ipc"
 ''')
     executable(plugin.parents[1]/'cli/inir', '''
 if [[ -f "$HOME/pending" ]]; then flag=true; else flag=false; fi
+if [[ -f "$HOME/held" ]]; then
+    echo '{"ok":true,"sources":[{"source":"https://inir.space/hub/index.json","count":2}],"items":[{"id":"storage","compatible":true,"update":true,"reachReview":{"reason":"unknown-baseline"}}]}'
+    exit 0
+fi
 echo '{"ok":true,"sources":[{"source":"https://inir.space/hub/index.json","count":1}],"items":[{"id":"iris","compatible":true,"update":'\"$flag\"'}]}'
 ''')
     executable(root/'official/setup', r'''
@@ -88,6 +92,22 @@ rm -f "$HOME/pending"
     assert (plugin/'edit/IrisThemeCard.qml').read_bytes() == (repo/'families/iris/edit/IrisThemeCard.qml').read_bytes()
     assert len((home/'installations').read_text().splitlines()) == 2
     print('PASS independent Hub reinstall / patch without running setup')
+    # An unrelated review must not strand the official iRiS files without their local patches.
+    (home/'held').touch()
+    shutil.copytree(home/'stock', plugin, dirs_exist_ok=True)
+    before_reload = (home/'ipc').read_text()
+    run()
+    new_ipc = (home/'ipc').read_text()[len(before_reload):].splitlines()
+    assert len(new_ipc) == 1 and new_ipc[0].endswith('ipc call dev reload')
+    for f in (home/'stock').rglob('*.qml'):
+        name = f.relative_to(home/'stock')
+        assert (plugin/name).read_bytes() == (repo/'families/iris'/name).read_bytes()
+    assert len((home/'installations').read_text().splitlines()) == 2
+    run()
+    assert (home/'ipc').read_text()[len(before_reload):].splitlines() == new_ipc
+    assert len((home/'installations').read_text().splitlines()) == 2
+    (home/'held').unlink()
+    print('PASS held widget does not prevent reapplying iRiS')
     (home/'pending').touch()
     (home/'stock/bar/IrisIsland.qml').write_text('// incompatible version')
     run(ok=False)

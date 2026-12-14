@@ -35,21 +35,22 @@ Item {
     readonly property real headY: root.lead + Math.max(0, Math.round((root.markSize - root.titleHeight) / 2))
     implicitHeight: rows.y + (root.bodyRows.length > 0 ? rows.implicitHeight : 0) + PrismTheme.dp(20)
 
-    Rectangle {
+    PrismFade {
         x: -PrismTheme.dp(16)
         y: root.lead - PrismTheme.dp(14)
         width: root.width + PrismTheme.dp(32)
         height: root.height - y - PrismTheme.dp(6)
         radius: PrismTheme.cardRadius
-        color: PrismTheme.wash(IrisStyle.iconHue(root.tint))
+        tone: PrismTheme.washNear(IrisStyle.iconHue(root.tint))
+        far: 0
         opacity: root.glow
         visible: root.glow > 0
     }
-    Rectangle {
+    IrisHairline {
         visible: root.ruled
         width: root.width
-        height: 1
-        color: PrismTheme.line
+        tone: PrismTheme.line
+        hold: 0.4
     }
     IrisSquircle {
         visible: root.headed

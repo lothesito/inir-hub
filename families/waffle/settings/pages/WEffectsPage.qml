@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.services
 import qs.modules.common
+import qs.modules.common.glyph
 import qs.modules.waffle.settings
 
 WSettingsPage {
@@ -24,6 +25,45 @@ WSettingsPage {
         { key: "islands", icon: "paint-bucket", label: Translation.tr("Islands and Ricelin") },
         { key: "widgets", icon: "board", label: Translation.tr("Desktop widgets") }
     ]
+
+    WSettingsCard {
+        title: Translation.tr("Glyph effect")
+        icon: "sparkle"
+        WSettingsSwitch {
+            label: Translation.tr("Illustrated empty states")
+            icon: "image"
+            checked: Config.options?.waffles?.tweaks?.illustratedEmptyStates ?? false
+            onToggled: checked => Config.setNestedValue("waffles.tweaks.illustratedEmptyStates", checked)
+        }
+        WSettingsSwitch {
+            label: Translation.tr("Glyphs under the pointer")
+            description: Translation.tr("Pictures and covers come apart into glyphs where you point.")
+            icon: "sparkle"
+            checked: Config.options?.appearance?.imageDust ?? false
+            onToggled: checked => Config.setNestedValue("appearance.imageDust", checked)
+        }
+        WSettingsDrawn {
+            visible: Config.options?.appearance?.imageDust ?? false
+            label: Translation.tr("Made of")
+            description: Translation.tr("What a picture comes apart into.")
+            art: "glyph"
+            currentValue: Config.options?.appearance?.glyph?.hand ?? "auto"
+            options: Glyph.choices.map(choice => ({ displayName: choice.name, value: choice.value }))
+            onSelected: value => Config.setNestedValue("appearance.glyph.hand", value)
+        }
+        WSettingsSpinBox {
+            visible: Config.options?.appearance?.imageDust ?? false
+            label: Translation.tr("Reach")
+            description: Translation.tr("How far the glyphs spread from the pointer.")
+            icon: "options"
+            from: 40
+            to: 160
+            stepSize: 10
+            suffix: " %"
+            value: Math.round((Config.options?.appearance?.glyph?.reach ?? 1) * 100)
+            onValueChanged: if (value !== Math.round((Config.options?.appearance?.glyph?.reach ?? 1) * 100)) Config.setNestedValue("appearance.glyph.reach", value / 100)
+        }
+    }
 
     WSettingsCard {
         title: Translation.tr("Blur and glass")

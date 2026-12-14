@@ -40,6 +40,7 @@ Item {
     // The Settings layout that hosts this row (Folio): its controls take that voice.
     property string voice: ""
     property bool desktopEditor: false
+    property bool draftOnly: false
     readonly property bool platePick: IrisStyle.plateSelection
     function pickFill(selected: bool, hovered: bool): color {
         if (selected && root.platePick)
@@ -60,6 +61,7 @@ Item {
         return pick?.detail ? Translation.tr(String(pick.detail)) : ""
     }
     function commit(next: var): void {
+        if (root.draftOnly) { root.spec.set(next); return }
         if (root.desktopEditor && root.spec.path) DesktopEditHistory.trackBasePaths([root.spec.path])
         IrisOptions.commit(root.spec, next)
     }
@@ -71,6 +73,7 @@ Item {
     readonly property bool livePath: !root.spec.comp && !root.spec.bundle && String(root.spec.path ?? "").length > 0
         && !/^iris\.appearance\.tune\.|^iris\.appearance\.intensity$|^appearance\./.test(String(root.spec.path))
     function previewDrag(): void {
+        if (root.draftOnly && Number.isFinite(root.dragValue)) { root.spec.set(root.dragValue); return }
         // The island's Undo goes back to the value before the drag, not to one of its steps.
         if (Number.isFinite(root.dragValue) && root.livePath) { IrisOptions.hold(root.spec); Config.previewNestedValue(root.spec.path, root.dragValue) }
     }
@@ -489,7 +492,7 @@ Item {
                             width: Math.min(parent.width, (figure.editing ? parent.width : figureText.contentWidth)) + Math.round(12 * root.d)
                             height: parent.height
                             radius: IrisStyle.radiusChip
-                            color: figure.editing ? IrisStyle.fill : figureHover.hovered ? IrisStyle.fillQuiet : "transparent"
+                            color: figure.editing ? IrisStyle.fill : figureHover.hovered ? IrisStyle.quietHover : "transparent"
                             border.width: figure.editing ? 1 : 0
                             border.color: IrisStyle.tintBorder(IrisStyle.accent)
                             Behavior on color { ColorAnimation { duration: IrisStyle.duration(110); easing.type: IrisStyle.feedbackEasing } }
@@ -697,14 +700,12 @@ Item {
         }
     }
 
-    Rectangle {
+    IrisHairline {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.leftMargin: 16 * root.d
-        height: 1
         visible: !root.last
-        color: IrisStyle.hairline
     }
 
     Component {

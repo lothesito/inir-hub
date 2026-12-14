@@ -1,14 +1,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Widgets
 import qs
 import qs.services
 import qs.modules.common
-import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.waffle.looks
 import qs.modules.waffle.bar
@@ -24,7 +20,7 @@ Item {
     required property real thumbnailWidth
     required property real thumbnailHeight
     required property real workspaceSpacing
-    required property bool isCurrentWorkspace
+    property var placement: null
     required property real screenWidth
 
     property real proportion: 1.0
@@ -36,51 +32,50 @@ Item {
     property string searchQuery: ""
 
     // Track focus state - compare with currently focused window
-    property int _focusedWindowId: {
+    property var _focusedWindowId: {
+        if (CompositorService.isJay) return CompositorService.jayActiveWindow?.id ?? ""
         const wins = NiriService.windows ?? []
         const focused = wins.find(w => w.is_focused)
         return focused?.id ?? -1
     }
+    readonly property var jayToplevel: CompositorService.isJay
+        ? CompositorService.jayToplevelForWindow(String(windowData?.id ?? "")) : null
+    readonly property bool canControl: !CompositorService.isJay || !!jayToplevel
     readonly property bool isFocused: windowData?.id === _focusedWindowId
 
     readonly property bool isMaximized: tileWidth > 0 && tileWidth >= (screenWidth - 60)
 
     function highlightText(text: string): string {
-        if (!searchQuery || searchQuery.length === 0) return text
-        const query = searchQuery.toLowerCase()
-        const lowerText = text.toLowerCase()
-        const idx = lowerText.indexOf(query)
-        if (idx === -1) return text
-        const before = text.substring(0, idx)
-        const match = text.substring(idx, idx + query.length)
-        const after = text.substring(idx + query.length)
-        return before + "<span style='background-color:" + Looks.colors.accent + ";color:" + Looks.colors.fg + "'>" + match + "</span>" + after
+        const plain = part => part.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        const at = searchQuery.length > 0 ? text.toLowerCase().indexOf(searchQuery.toLowerCase()) : -1
+        if (at < 0) return plain(text)
+        const end = at + searchQuery.length
+        return plain(text.slice(0, at)) + "<font color='" + Lattice.accentText + "'><b>" + plain(text.slice(at, end)) + "</b></font>" + plain(text.slice(end))
     }
 
     signal dragStarted(int workspaceIdx, int windowId)
     signal dragEnded()
     signal dragCanceled()
-    signal niriAction(string action, int windowId)
     signal focusRequested(int workspaceSlot)  // Request to center this workspace
 
     // Layout calculations - uniform padding for centered content
-    readonly property real padding: 12  // Same padding all around
-    readonly property real gap: 8
+    readonly property real padding: Lattice.space4
+    readonly property real gap: Lattice.space3
     readonly property int effectiveTotal: isBeingDragged ? totalInWorkspace : previewTotalInWorkspace
     readonly property real totalGaps: gap * Math.max(0, effectiveTotal - 1)
     readonly property real availableWidth: thumbnailWidth - padding * 2 - totalGaps
     readonly property real cellWidth: availableWidth * proportion
     readonly property real cellHeight: thumbnailHeight - padding * 2
-    readonly property real titleBarHeight: 26
+    readonly property real titleBarHeight: placement ? Lattice.s(36) : Lattice.s(28)
 
     readonly property real wsOffsetX: workspaceSlot * (thumbnailWidth + workspaceSpacing)
-    readonly property real baseX: wsOffsetX + padding + (availableWidth * proportionOffset) + (gap * indexInWorkspace)
-    readonly property real baseY: padding
+    readonly property real baseX: placement ? placement.x : wsOffsetX + padding + (availableWidth * proportionOffset) + (gap * indexInWorkspace)
+    readonly property real baseY: placement ? placement.y : padding
 
     x: baseX
     y: baseY
-    width: cellWidth
-    height: cellHeight
+    width: placement?.width ?? cellWidth
+    height: placement?.height ?? cellHeight
 
     Drag.keys: ["windowId"]
     Drag.mimeData: ({ "windowId": (windowData?.id ?? 0).toString() })
@@ -94,7 +89,7 @@ Item {
     scale: 0.9
 
     Component.onCompleted: {
-        if (Looks.transition.enabled) {
+        if (Lattice.motion) {
             windowEntryAnim.start()
         } else {
             opacity = 1
@@ -104,23 +99,23 @@ Item {
 
     SequentialAnimation {
         id: windowEntryAnim
-        PauseAnimation { duration: Looks.transition.staggerDelay(root.workspaceSlot * 3 + root.indexInWorkspace, 30) }
+        PauseAnimation { duration: Lattice.ms(Math.min(8, root.workspaceSlot * 3 + root.indexInWorkspace) * 30) }
         ParallelAnimation {
             NumberAnimation {
                 target: root
                 property: "opacity"
                 to: 1
-                duration: Looks.transition.enabled ? Looks.transition.duration.medium : 0
+                duration: Lattice.calm
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.decelerate
+                easing.bezierCurve: Lattice.decelerate
             }
             NumberAnimation {
                 target: root
                 property: "scale"
                 to: 1
-                duration: Looks.transition.enabled ? Looks.transition.duration.panel : 0
+                duration: Lattice.slow
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.spring
+                easing.bezierCurve: Lattice.decelerate
             }
         }
     }
@@ -128,58 +123,67 @@ Item {
     Behavior on x {
         enabled: !root.Drag.active
         NumberAnimation {
-            duration: Looks.transition.enabled ? Looks.transition.duration.medium : 0
+            duration: Lattice.calm
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: Looks.transition.easing.bezierCurve.standard
+            easing.bezierCurve: Lattice.glide
         }
     }
     Behavior on y {
         enabled: !root.Drag.active
         NumberAnimation {
-            duration: Looks.transition.enabled ? Looks.transition.duration.medium : 0
+            duration: Lattice.calm
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: Looks.transition.easing.bezierCurve.standard
+            easing.bezierCurve: Lattice.glide
         }
     }
     Behavior on width {
         enabled: !root.Drag.active
         NumberAnimation {
-            duration: Looks.transition.enabled ? Looks.transition.duration.medium : 0
+            duration: Lattice.calm
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: Looks.transition.easing.bezierCurve.standard
+            easing.bezierCurve: Lattice.glide
         }
     }
     Behavior on height {
         enabled: !root.Drag.active
         NumberAnimation {
-            duration: Looks.transition.enabled ? Looks.transition.duration.medium : 0
+            duration: Lattice.calm
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: Looks.transition.easing.bezierCurve.standard
+            easing.bezierCurve: Lattice.glide
         }
     }
 
     Item {
         id: windowContainer
         anchors.fill: parent
-        opacity: root.isFocused || root.hovered ? 1.0 : 0.7
 
         Behavior on opacity {
-            NumberAnimation { duration: Looks.transition.enabled ? Looks.transition.duration.normal : 0 }
+            NumberAnimation { duration: Lattice.brisk }
         }
 
-        WRectangularShadow {
-            target: windowRect
-            visible: Looks.effectsEnabled
-                && (root.hovered || root.isFocused || root.Drag.active)
+        LSurface {
+            anchors.fill: parent
+            level: "sheet"
+            elevation: root.hovered || root.isKeyboardFocused || root.Drag.active ? 28 : 12
+            radius: Lattice.radiusPanel
+            color: root.hovered || root.Drag.active ? Lattice.taskCardHover : Lattice.taskCard
+            outline: root.hovered ? Lattice.accent : Lattice.strokeSurface
         }
-
-        // Content container (title bar + preview)
         Rectangle {
+            visible: root.hovered
+            anchors.fill: parent
+            radius: Lattice.radiusPanel
+            color: "transparent"
+            border.width: 2
+            border.color: Lattice.accent
+        }
+
+        ClippingRectangle {
             id: windowRect
             anchors.fill: parent
-            radius: Looks.radius.medium
-            color: Looks.colors.bg1Base
-            clip: true
+            anchors.margins: 1
+            radius: Lattice.radiusPanel - 1
+            color: "transparent"
 
             // Title bar
             Item {
@@ -190,34 +194,33 @@ Item {
                 height: root.titleBarHeight
                 z: 1
 
-                Rectangle {
-                    anchors.fill: parent
-                    color: ColorUtils.transparentize(Looks.colors.bg0Opaque, 0.2)
+                LAppIcon {
+                    id: appMark
+                    x: Lattice.space3
+                    anchors.verticalCenter: parent.verticalCenter
+                    appId: root.windowData?.app_id ?? ""
+                    size: Lattice.s(16)
                 }
-
-                Row {
-                    anchors.fill: parent
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 28
-                    spacing: 6
-
-                    IconImage {
-                        anchors.verticalCenter: parent.verticalCenter
-                        source: Quickshell.iconPath(root.windowData?.app_id ?? "", "application-x-executable")
-                        implicitWidth: 16
-                        implicitHeight: 16
-                    }
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 28
-                        text: root.highlightText(root.windowData?.title ?? "")
-                        textFormat: Text.StyledText
-                        font.pixelSize: Looks.font.pixelSize.small
-                        font.family: Looks.font.family.ui
-                        color: Looks.colors.fg
-                        elide: Text.ElideRight
-                    }
+                LText {
+                    id: caption
+                    anchors.left: appMark.right
+                    anchors.leftMargin: Lattice.space3
+                    anchors.right: parent.right
+                    anchors.rightMargin: root.canControl ? root.titleBarHeight : Lattice.space3
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.highlightText(root.windowData?.title ?? "")
+                    textFormat: Text.StyledText
+                    kind: "caption"
+                    strong: root.isFocused
+                    elide: Text.ElideRight
+                }
+                Rectangle {
+                    visible: root.isFocused
+                    anchors { horizontalCenter: appMark.horizontalCenter; bottom: parent.bottom }
+                    width: Lattice.s(12)
+                    height: Lattice.s(2)
+                    radius: Lattice.radiusIndicator
+                    color: Lattice.accent
                 }
             }
 
@@ -225,18 +228,21 @@ Item {
             Item {
                 id: previewArea
                 anchors.top: titleBar.bottom
+                anchors.leftMargin: Lattice.space3 - 1
+                anchors.rightMargin: Lattice.space3 - 1
+                anchors.bottomMargin: Lattice.space3 - 1
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
 
-                readonly property int windowId: root.windowData?.id ?? 0
+                readonly property int windowId: CompositorService.isJay ? -1 : root.windowData?.id ?? 0
                 property string previewUrl: ""
 
                 // Loading shimmer effect
                 Rectangle {
                     id: shimmerBg
                     anchors.fill: parent
-                    color: Looks.colors.bg2Base
+                    color: Lattice.layerQuiet
                     visible: windowPreview.status !== Image.Ready && !liveShot.streaming
 
                     Rectangle {
@@ -247,12 +253,12 @@ Item {
                         gradient: Gradient {
                             orientation: Gradient.Horizontal
                             GradientStop { position: 0.0; color: "transparent" }
-                            GradientStop { position: 0.5; color: ColorUtils.transparentize(Looks.colors.fg, 0.92) }
+                            GradientStop { position: 0.5; color: Lattice.subtleHover }
                             GradientStop { position: 1.0; color: "transparent" }
                         }
 
                         SequentialAnimation on x {
-                            running: shimmerBg.visible && previewArea.previewUrl !== "" && Looks.transition.enabled
+                            running: shimmerBg.visible && previewArea.previewUrl !== "" && Lattice.motion
                             loops: Animation.Infinite
                             NumberAnimation {
                                 from: -shimmer.width
@@ -266,17 +272,16 @@ Item {
                 }
 
                 // Always visible icon - shown until preview loads
-                IconImage {
+                LAppIcon {
                     id: fallbackIcon
                     anchors.centerIn: parent
-                    source: Quickshell.iconPath(root.windowData?.app_id ?? "", "application-x-executable")
-                    implicitWidth: Math.min(64, parent.width * 0.5)
-                    implicitHeight: implicitWidth
+                    appId: root.windowData?.app_id ?? ""
+                    size: Math.round(Math.min(Lattice.s(56), parent.width * 0.5))
                     opacity: windowPreview.status === Image.Ready || liveShot.streaming ? 0 : 0.8
 
                     Behavior on opacity {
                         NumberAnimation {
-                            duration: Looks.transition.enabled ? Looks.transition.duration.medium : 0
+                            duration: Lattice.calm
                             easing.type: Easing.OutQuad
                         }
                     }
@@ -291,12 +296,11 @@ Item {
                     smooth: true
                     mipmap: true
                     anchors.fill: parent
-                    anchors.margins: 2
                     opacity: status === Image.Ready && !liveShot.streaming ? 1 : 0
 
                     Behavior on opacity {
                         NumberAnimation {
-                            duration: Looks.transition.enabled ? Looks.transition.duration.medium : 0
+                            duration: Lattice.calm
                             easing.type: Easing.OutQuad
                         }
                     }
@@ -307,12 +311,13 @@ Item {
                     id: liveShot
                     anchors.fill: windowPreview
                     windowId: previewArea.windowId > 0 ? previewArea.windowId : -1
+                    jayToplevel: root.jayToplevel
                     active: WaffleState.taskViewOpen
                 }
 
                 // Listen for preview updates
                 Connections {
-                    target: WindowPreviewService
+                    target: CompositorService.isJay ? null : WindowPreviewService
                     function onPreviewUpdated(updatedId: int): void {
                         if (updatedId === previewArea.windowId) {
                             const url = WindowPreviewService.getPreviewUrl(updatedId)
@@ -330,7 +335,7 @@ Item {
 
                 // Also watch for previewCache changes directly
                 Connections {
-                    target: WindowPreviewService
+                    target: CompositorService.isJay ? null : WindowPreviewService
                     function onPreviewCacheChanged(): void {
                         if (!previewArea.previewUrl) {
                             const url = WindowPreviewService.getPreviewUrl(previewArea.windowId)
@@ -343,6 +348,7 @@ Item {
                 Component.onCompleted: {
                     // Delay slightly to ensure service is ready
                     Qt.callLater(() => {
+                        if (CompositorService.isJay) return
                         const url = WindowPreviewService.getPreviewUrl(windowId)
                         if (url) {
                             previewUrl = url
@@ -352,25 +358,11 @@ Item {
             }
         }
 
-        // Border overlay - on top of everything including title bar
-        Rectangle {
-            id: borderOverlay
-            anchors.fill: parent
-            radius: Looks.radius.medium
-            color: "transparent"
-            // Only show focus highlight if this window is focused AND in the currently selected workspace
-            readonly property bool showFocusHighlight: root.isFocused && root.isCurrentWorkspace
-            border.width: root.Drag.active || showFocusHighlight || root.isKeyboardFocused || root.hovered ? 2 : 1
-            border.color: root.Drag.active || showFocusHighlight || root.isKeyboardFocused ? Looks.colors.accent :
-                          root.hovered ? ColorUtils.transparentize(Looks.colors.accent, 0.5) : Looks.colors.bg2Border
-            z: 10
+        LFocusRing { round: Lattice.radiusPanel; shown: root.isKeyboardFocused }
 
-            Behavior on border.color {
-                ColorAnimation {
-                    duration: Looks.transition.enabled ? Looks.transition.duration.fast : 0
-                    easing.type: Easing.OutQuad
-                }
-            }
+        Item {
+            anchors.fill: parent
+            z: 10
 
             DragEscape {
                 id: thumbEscape
@@ -383,7 +375,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 enabled: !thumbEscape.letGo
-                drag.target: root
+                drag.target: CompositorService.isJay ? null : root
                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
 
                 property real pressX: 0
@@ -401,12 +393,13 @@ Item {
 
                     // Middle-click to close window
                     if (mouse.button === Qt.MiddleButton) {
-                        NiriService.closeWindow(root.windowData?.id)
+                        CompositorService.taskViewWindowAction(root.windowData?.id, true)
                         return
                     }
 
                     // Right-click opens context menu (no drag)
                     if (mouse.button === Qt.RightButton) {
+                        if (!root.canControl) return
                         // Close any other open menu first
                         if (GlobalStates.activeTaskViewMenu && GlobalStates.activeTaskViewMenu !== contextMenu) {
                             GlobalStates.activeTaskViewMenu.active = false
@@ -421,6 +414,7 @@ Item {
                     pressX = mouse.x
                     pressY = mouse.y
                     wasDragging = false
+                    if (CompositorService.isJay) return
                     root.isBeingDragged = true
                     const ws = NiriService.workspaces?.[root.windowData?.workspace_id]
                     root.dragStarted(ws?.idx ?? -1, root.windowData?.id ?? -1)
@@ -440,20 +434,22 @@ Item {
                 }
 
                 onReleased: mouse => {
-                    if (mouse.button === Qt.RightButton) return
+                    if (mouse.button !== Qt.LeftButton) return
 
                     const wasActualDrag = wasDragging
 
-                    root.Drag.active = false
-                    root.isBeingDragged = false
-                    root.dragEnded()
+                    if (root.isBeingDragged) {
+                        root.Drag.active = false
+                        root.isBeingDragged = false
+                        root.dragEnded()
+                    }
                     root.x = Qt.binding(() => root.baseX)
                     root.y = Qt.binding(() => root.baseY)
 
                     // Left click without drag = focus window and center on its workspace
                     if (mouse.button === Qt.LeftButton && !wasActualDrag) {
                         root.focusRequested(root.workspaceSlot)
-                        NiriService.focusWindow(root.windowData?.id)
+                        if (!CompositorService.taskViewWindowAction(root.windowData?.id, false)) return
                         if (Config.options?.waffles?.taskView?.closeOnSelect) {
                             WaffleState.taskViewOpen = false
                         }
@@ -472,16 +468,16 @@ Item {
 
                 onDoubleClicked: mouse => {
                     if (mouse.button === Qt.LeftButton) {
-                        NiriService.focusWindow(root.windowData?.id)
-                        WaffleState.taskViewOpen = false
+                        if (CompositorService.taskViewWindowAction(root.windowData?.id, false))
+                            WaffleState.taskViewOpen = false
                     }
                 }
             }
 
-            // Tooltip with app name
-            WToolTip {
-                visible: root.hovered && !root.Drag.active && !root.closeHovered
-                text: (root.windowData?.app_id ?? "Unknown") + (root.isMaximized ? " (Maximized)" : "")
+            LToolTip {
+                text: root.windowData?.title ?? ""
+                extraVisibleCondition: false
+                alternativeVisibleCondition: root.hovered && caption.truncated && !root.Drag.active && !root.closeHovered
             }
 
             // Close button in titleBar corner
@@ -489,23 +485,23 @@ Item {
                 id: closeBtn
                 anchors.right: parent.right
                 anchors.top: parent.top
-                width: root.titleBarHeight
-                height: root.titleBarHeight
-                radius: 0
-                topRightRadius: Looks.radius.medium
-                color: closeBtnArea.containsMouse ? Looks.colors.danger : "transparent"
-                visible: root.hovered && !root.Drag.active
+                anchors.margins: Lattice.s(5)
+                width: Lattice.s(28)
+                height: Lattice.space7
+                radius: Lattice.radiusControl
+                color: closeBtnArea.containsMouse ? Lattice.critical : "transparent"
+                visible: root.canControl && root.hovered && !root.Drag.active
                 z: 20
 
                 Behavior on color {
-                    animation: ColorAnimation { duration: Looks.transition.enabled ? 70 : 0; easing.type: Easing.BezierSpline; easing.bezierCurve: Looks.transition.easing.bezierCurve.standard }
+                    animation: ColorAnimation { duration: Lattice.quick; easing.type: Easing.BezierSpline; easing.bezierCurve: Lattice.glide }
                 }
 
-                WText {
+                LIcon {
                     anchors.centerIn: parent
-                    text: "✕"
-                    font.pixelSize: 10
-                    color: closeBtnArea.containsMouse ? "white" : Looks.colors.fg
+                    name: "dismiss"
+                    size: Lattice.s(12)
+                    color: closeBtnArea.containsMouse ? Lattice.on(Lattice.critical) : Lattice.text
                 }
 
                 MouseArea {
@@ -514,7 +510,7 @@ Item {
                     hoverEnabled: true
                     onEntered: { root.hovered = true; root.closeHovered = true }
                     onExited: root.closeHovered = false
-                    onClicked: NiriService.closeWindow(root.windowData?.id)
+                    onClicked: CompositorService.taskViewWindowAction(root.windowData?.id, true)
                 }
             }
 
@@ -541,8 +537,8 @@ Item {
                     text: Translation.tr("Switch to Window"),
                     action: () => {
                         contextMenu.active = false
-                        NiriService.focusWindow(root.windowData?.id)
-                        WaffleState.taskViewOpen = false
+                        if (CompositorService.taskViewWindowAction(root.windowData?.id, false))
+                            WaffleState.taskViewOpen = false
                     }
                 },
                 { type: "separator" },
@@ -551,7 +547,7 @@ Item {
                     text: Translation.tr("Close Window"),
                     action: () => {
                         contextMenu.active = false
-                        NiriService.closeWindow(root.windowData?.id)
+                        CompositorService.taskViewWindowAction(root.windowData?.id, true)
                     }
                 }
             ]

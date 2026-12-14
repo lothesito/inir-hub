@@ -33,7 +33,11 @@ Item {
         id: theme
         property string currentTheme: "light"
         property string dockTheme: ""
-        function smartIconName(icon, id) { return icon ? "resolved/" + icon : "application-x-executable" }
+        function smartIconName(icon, id) {
+            // The shell retries lookup and guessing when given an empty icon.
+            if (!icon) return (catalog.lookupDesktopEntry(id)?.icon ?? catalog.guessIcon(id)) || "application-x-executable"
+            return "resolved/" + icon
+        }
     }
 ''' + resolver.replace("AppSearch.", "catalog.").replace("IconThemeService.", "theme.") + '''
     property var windowRow: ({ appId: "web", focus: false })
@@ -59,7 +63,10 @@ Item {
         catalog.declared = ""
         check(visibleIcon === "resolved/web-1-dark", "removed entry")
         check(appIcon("__proto__") === "resolved/__proto__-1-dark", "arbitrary app id")
+        const initial = catalog.counter.calls
         check(appIcon("unknown") === "application-x-executable", "missing icon")
+        check(catalog.counter.calls === initial + 1, "duplicate cold lookup for missing icon")
+        check(appIcon("unknown") === "application-x-executable" && catalog.counter.calls === initial + 1, "cached miss")
         for (let i = 0; i < 65; ++i) appIcon("app" + i)
         const before = catalog.counter.calls
         appIcon("web")

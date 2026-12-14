@@ -22,16 +22,27 @@ Item {
     // As tall as its words: a long name in a long language takes two lines, never an ellipsis mid-word.
     readonly property real need: Math.max(PrismTheme.dp(56), words.implicitHeight + PrismTheme.dp(18))
     implicitHeight: root.need
-    opacity: root.offer ? (press.containsMouse ? 0.9 : 0.55) : 1
-    Behavior on opacity { NumberAnimation { duration: PrismTheme.ms(140); easing.type: Easing.OutCubic } }
 
     Rectangle {
         anchors.fill: parent
         radius: PrismTheme.dp(16)
-        // On, the tile lifts a little under its accent disc; no outline, its fill alone sets it off.
-        color: press.pressed ? PrismTheme.fillPress : press.containsMouse || root.on ? PrismTheme.fillHover : PrismTheme.fill
+        border.width: press.activeFocus ? 1 : 0
+        border.color: PrismTheme.accentInk
+        color: press.pressed ? PrismTheme.fillPress : press.containsMouse ? PrismTheme.fillHover : root.offer ? "transparent" : PrismTheme.fill
         scale: press.pressed ? 0.97 : 1
         Behavior on color { ColorAnimation { duration: PrismTheme.ms(140); easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: PrismTheme.ms(140); easing.type: Easing.OutCubic } }
+    }
+    // On, its disc lights the tile round it.
+    PrismFade {
+        anchors.fill: parent
+        radius: PrismTheme.dp(16)
+        tone: PrismTheme.washNear(PrismTheme.accent)
+        far: 0
+        opacity: root.on ? 1 : 0
+        visible: opacity > 0
+        scale: press.pressed ? 0.97 : 1
+        Behavior on opacity { NumberAnimation { duration: PrismTheme.ms(220); easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: PrismTheme.ms(140); easing.type: Easing.OutCubic } }
     }
     Rectangle {
@@ -40,7 +51,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: PrismTheme.dp(36); height: width; radius: width / 2
         // Off, a quiet disc a step over the tile; on, the accent.
-        color: root.on ? PrismTheme.accent : PrismTheme.fillPress
+        color: root.on ? PrismTheme.accent : root.offer ? PrismTheme.fill : PrismTheme.fillPress
         Behavior on color { ColorAnimation { duration: PrismTheme.ms(180); easing.type: Easing.OutCubic } }
         PrismGlyph {
             anchors.centerIn: parent
@@ -61,6 +72,7 @@ Item {
         PrismText {
             width: parent.width
             text: root.label
+            color: root.offer && !press.containsMouse ? PrismTheme.ink2 : PrismTheme.ink
             font.pixelSize: PrismTheme.body
             font.weight: Font.Medium
             wrapMode: Text.WordWrap
@@ -81,19 +93,29 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        Accessible.role: root.isSwitch ? Accessible.CheckBox : Accessible.Button
-        Accessible.name: root.label
+        activeFocusOnTab: true
+        Accessible.role: root.isSwitch && !root.offer && !root.removable ? Accessible.CheckBox : Accessible.Button
+        Accessible.name: root.removable ? Translation.tr("Remove %1").arg(root.label)
+            : root.offer ? Translation.tr("Add %1").arg(root.label) : root.label
+        Accessible.description: root.says
         Accessible.checked: root.on
+        Accessible.onPressAction: press.activate()
+        Keys.onReturnPressed: press.activate()
+        Keys.onSpacePressed: press.activate()
+        function activate(): void { if (root.removable) root.removeClicked(); else root.clicked() }
         onClicked: root.clicked()
     }
-    PrismRound {
-        visible: root.removable
+    Loader {
+        active: root.removable
         anchors.right: parent.right
         anchors.rightMargin: PrismTheme.dp(10)
         anchors.verticalCenter: parent.verticalCenter
-        implicitWidth: PrismTheme.dp(24)
-        glyphSize: PrismTheme.dp(15)
-        glyph: "remove"
-        onClicked: root.removeClicked()
+        sourceComponent: PrismRound {
+            implicitWidth: PrismTheme.dp(24)
+            glyphSize: PrismTheme.dp(15)
+            glyph: "remove"
+            Accessible.name: Translation.tr("Remove %1").arg(root.label)
+            onClicked: root.removeClicked()
+        }
     }
 }

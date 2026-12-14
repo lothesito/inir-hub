@@ -12,8 +12,8 @@ import qs.modules.iris.prism.controls
 
 // Home is the person's: their desktop as it stands beside what they change every day. The picture fills its card to the
 // day's height (a press opens Wallpaper); at its foot its name alone (his 11-20: no row of colours under it), with the
-// next wallpaper a press away. The day's card holds its keys, then the two levels people reach for
-// most, so neither card stands half empty (his 11-19: "distribuí mejor el wallpaper"). A machine without a sound server
+// next wallpaper a press away. The day's side holds its keys, then the two levels people reach for
+// most, so neither side stands half empty (his 11-19: "distribuí mejor el wallpaper"). A machine without a sound server
 // or a dimmable screen simply shows no level: nothing here says what is missing.
 Item {
     id: root
@@ -24,7 +24,7 @@ Item {
     readonly property bool stacked: root.width < PrismTheme.dp(720)
     readonly property real deskWidth: root.stacked ? root.width : Math.round((root.width - root.gap) * 0.47)
     readonly property real dayWidth: root.stacked ? root.width : root.width - root.deskWidth - root.gap
-    readonly property real dayHeight: root.pad + tiles.implicitHeight + (root.levels ? PrismTheme.dp(16) + levels.implicitHeight : 0) + root.pad
+    readonly property real dayHeight: tiles.implicitHeight + (root.levels ? PrismTheme.dp(16) + levels.implicitHeight : 0) + PrismTheme.dp(4)
     readonly property real topHeight: root.stacked ? 0 : Math.max(PrismTheme.dp(220), root.dayHeight)
     // The screen Settings stands on, or the first one: its brightness is the one people mean.
     readonly property var monitor: Brightness.monitors.find(entry => entry.screen?.name === NiriService.currentOutput) ?? Brightness.monitors[0] ?? null
@@ -49,24 +49,23 @@ Item {
             centre: Qt.point(0.5, 0.45)
             thickness: 0.6
         }
-        Image {
+        PrismEditorialImage {
+            id: picture
             anchors.fill: parent
-            source: Wallpapers.stillUrlFor(String(Wallpapers.effectiveWallpaperPath ?? ""))
-            sourceSize.width: Math.round(desk.width * 2)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            scale: deskArea.containsMouse ? 1.025 : 1
-            Behavior on scale { NumberAnimation { duration: PrismTheme.ms(520); easing.type: Easing.OutCubic } }
+            wallpaperPath: String(Wallpapers.effectiveWallpaperPath ?? "")
+            decodeWidth: Math.round(desk.width * 2)
+            tracker: desk
         }
         // The foot darkens just enough for white words, whatever the picture.
         Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            height: Math.round(parent.height * 0.5)
+            height: Math.max(PrismTheme.dp(88), Math.round(parent.height * 0.5))
             gradient: Gradient {
                 GradientStop { position: 0; color: "transparent" }
-                GradientStop { position: 1; color: PrismTheme.spotScrim }
+                GradientStop { position: 0.68; color: PrismTheme.spot }
+                GradientStop { position: 1; color: PrismTheme.spot }
             }
         }
         MouseArea {
@@ -93,6 +92,7 @@ Item {
                 font.pixelSize: PrismTheme.row
                 font.weight: Font.DemiBold
                 font.letterSpacing: -PrismTheme.row * 0.01
+                elide: Text.ElideRight
             }
         }
         PrismRound {
@@ -105,6 +105,10 @@ Item {
             smoked: true
             implicitWidth: PrismTheme.dp(34)
             glyph: "shuffle"
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Keys.onReturnPressed: clicked()
+            Keys.onSpacePressed: clicked()
             Accessible.name: Translation.tr("Next wallpaper")
             onClicked: Wallpapers.nextWallpaper(Appearance.m3colors.darkmode, NiriService.currentOutput)
         }
@@ -117,22 +121,20 @@ Item {
         y: root.stacked ? desk.height + root.gap : 0
         width: root.dayWidth
         height: root.stacked ? root.dayHeight : root.topHeight
-        radius: PrismTheme.cardRadius
-        color: PrismTheme.card
+        // Beside the picture, on the page itself: the tiles are washes of their own, nothing boxes them again.
+        color: "transparent"
         PrismHome {
             id: tiles
-            x: root.pad
-            y: root.pad
-            width: parent.width - 2 * root.pad
+            width: parent.width
+            fillRows: root.levels ? 0 : 2
             onReach: row => root.reach(row)
         }
         Column {
             id: levels
             visible: root.levels
-            x: root.pad
-            // Side by side, the levels sit at the card's foot, level with the picture's name.
-            y: parent.height - root.pad - height
-            width: parent.width - 2 * root.pad
+            // Side by side, the levels sit at the foot, level with the picture's name.
+            y: parent.height - PrismTheme.dp(4) - height
+            width: parent.width
             spacing: PrismTheme.dp(10)
             Row {
                 visible: Audio.ready

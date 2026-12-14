@@ -14,8 +14,8 @@ import qs
 import "NihilOptions.js" as Options
 import "../state/NihilProfiles.js" as Profiles
 
-// NiHiL's Settings, built like the dashboard: a plate down the side with the search and the pages, the page beside it in
-// grouped plates of rows.
+// NiHiL's Settings, built like the dashboard: the search and the pages down the side, the page beside them, all on one
+// sheet: rows and what is chosen are told apart by light and hairlines, never by boxes.
 // Every row comes from NihilOptions.js. The same view is its own window (NihilSettingsApp) and the overlay over the
 // desktop (NihilSettingsHost); `windowed` tells which, and the head's buttons ask the holder to switch or close.
 Item {
@@ -201,6 +201,7 @@ Item {
         const inir = Quickshell.shellPath("scripts/inir")
         if (name === "wallpapers") Quickshell.execDetached([inir, "wallpaperSelector", "open"])
         else if (name === "nextWallpaper") Quickshell.execDetached([inir, "wallpaperSelector", "next"])
+        else if (name === "editLogin") MaterialThemeLoader.editLogin()
         else if (name === "editWidgets") root.editWidgets()
         else if (name === "previewSoundPack") Audio.previewEvent("notification", Audio.soundPack)
     }
@@ -314,7 +315,10 @@ Item {
     Shortcut {
         sequence: "Ctrl+F"
         enabled: root.visible
-        onActivated: search.take()
+        onActivated: {
+            if (root.page.view === "hub" && root.query.length === 0 && body.item?.focusSearch?.()) return
+            search.take()
+        }
     }
     Shortcut {
         sequences: ["Ctrl+Tab", "Ctrl+PgDown"]
@@ -333,6 +337,8 @@ Item {
             menu.close()
         else if (root.query.length > 0)
             search.clear()
+        else if (root.page.view === "hub" && body.item?.back?.())
+            event.accepted = true
         else
             event.accepted = false
     }
@@ -345,18 +351,18 @@ Item {
         onMaximize: root.toggleMaximized()
     }
 
-    // The side: the family's name, the search, and every page, on a plate of its own. The page on show wears the accent.
+    // The side: the family's name, the search, and every page. The page on show wears the accent.
     Item {
         id: side
-        width: Math.min(NihilStyle.s(268), Math.round(root.width * 0.33))
+        readonly property bool compact: Config.options?.nihil?.settings?.density === "compact"
+        width: Math.min(NihilStyle.s(Math.max(200, Math.min(320, Number(Config.options?.nihil?.settings?.sidebarWidth ?? 268)))), Math.round(root.width * 0.38))
         height: parent.height
 
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: NihilStyle.s(10)
-            anchors.rightMargin: 0
-            radius: NihilStyle.radiusWindow - NihilStyle.s(10)
-            color: NihilStyle.fill
+        NRule {
+            upright: true
+            anchors.right: parent.right
+            y: NihilStyle.s(28)
+            height: parent.height - NihilStyle.s(56)
         }
 
         Row {
@@ -424,8 +430,8 @@ Item {
                         visible: Boolean(entry.modelData.heading)
                         width: parent.width
                         leftPadding: NihilStyle.s(14)
-                        topPadding: NihilStyle.s(13)
-                        bottomPadding: NihilStyle.s(7)
+                        topPadding: NihilStyle.s(side.compact ? 7 : 13)
+                        bottomPadding: NihilStyle.s(side.compact ? 4 : 7)
                         text: Translation.tr(entry.modelData.heading ?? "")
                         font.pixelSize: NihilStyle.textCaption
                         font.weight: Font.DemiBold
@@ -435,10 +441,10 @@ Item {
                     MouseArea {
                         id: pageKey
                         width: parent.width
-                        height: NihilStyle.s(40)
+                        height: NihilStyle.s(side.compact ? 34 : 40)
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        activeFocusOnTab: entry.here
+                        activeFocusOnTab: activeFocus || entry.here
                         Accessible.role: Accessible.PageTab
                         Accessible.name: Translation.tr(entry.modelData.title)
                         Accessible.selected: entry.here
@@ -448,13 +454,12 @@ Item {
                         Keys.onReturnPressed: root.goTo(entry.modelData.id)
                         Keys.onSpacePressed: root.goTo(entry.modelData.id)
 
-                        Rectangle {
+                        NWash {
                             anchors.fill: parent
-                            radius: height / 2
-                            color: entry.here ? NihilStyle.fillHover : Qt.alpha(NihilStyle.text, 0.055)
+                            tone: entry.here ? Qt.alpha(NihilStyle.accent, 0.2) : NihilStyle.fill
                             visible: entry.here || pageKey.containsMouse
                         }
-                        NFocusRing { shown: pageKey.activeFocus; round: pageKey.height / 2 }
+                        NFocusRing { shown: pageKey.activeFocus; gap: 0; round: pageKey.height / 2 }
                         NIcon {
                             id: glyph
                             x: NihilStyle.s(14)
@@ -493,7 +498,7 @@ Item {
                             readonly property bool selected: root.subsection === child.index
                             readonly property bool available: (root.subsectionRows[child.index]?.length ?? 0) > 0
                             width: entry.width
-                            height: NihilStyle.s(32)
+                            height: NihilStyle.s(side.compact ? 28 : 32)
                             visible: available
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
@@ -509,15 +514,14 @@ Item {
                             onClicked: choose()
                             Keys.onReturnPressed: choose()
                             Keys.onSpacePressed: choose()
-                            Rectangle {
+                            NWash {
                                 x: NihilStyle.s(28)
                                 width: parent.width - x
                                 height: parent.height
-                                radius: height / 2
-                                color: NihilStyle.fillHover
+                                tone: child.selected ? Qt.alpha(NihilStyle.accent, 0.14) : NihilStyle.fill
                                 visible: child.selected || child.containsMouse
                             }
-                            NFocusRing { shown: child.activeFocus; round: child.height / 2 }
+                            NFocusRing { anchors.leftMargin: NihilStyle.s(28); shown: child.activeFocus; gap: 0; round: child.height / 2 }
                             NText {
                                 anchors.left: parent.left
                                 anchors.leftMargin: NihilStyle.s(46)
@@ -550,7 +554,7 @@ Item {
             id: banner
             y: NihilStyle.s(20)
             width: parent.width
-            height: NihilStyle.s(root.query.length === 0 && root.pageId === "appearance" ? (root.height < NihilStyle.s(650) ? 198 : 220) : 132)
+            height: NihilStyle.s(root.query.length === 0 && root.pageId === "appearance" ? (root.height < NihilStyle.s(650) ? 212 : 236) : root.height < NihilStyle.s(650) ? 150 : 184)
             host: root
             visible: root.query.length > 0 || root.page.view !== "home"
             reserve: controls.width
@@ -610,36 +614,26 @@ Item {
                 : root.page.view === "home" ? homePage
                 : root.page.view === "profiles" ? profilesPage
                 : root.page.view === "about" ? aboutPage
-                : root.page.view === "widgets" ? widgetsPage : optionsPage
+                : root.page.view === "widgets" ? widgetsPage
+                : root.page.view === "hub" ? hubPage : optionsPage
         }
 
-        Column {
+        NEmpty {
             anchors.centerIn: parent
             visible: root.query.length > 0 && root.found.length === 0
-            spacing: NihilStyle.s(8)
-
-            NIcon {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "search_off"
-                size: NihilStyle.s(32)
-                color: NihilStyle.textTertiary
-            }
-            NText {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: Translation.tr("No option by that name")
-                font.pixelSize: NihilStyle.textLarge
-                font.weight: Font.Medium
-            }
-            NLabel {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: Translation.tr("Try another word")
-            }
+            icon: "search_off"
+            title: Translation.tr("No option by that name")
+            note: Translation.tr("Try another word")
         }
     }
 
     Component {
         id: widgetsPage
         WidgetsView { host: root; selectedSection: root.subsection }
+    }
+    Component {
+        id: hubPage
+        HubView { host: root }
     }
     Component {
         id: optionsPage

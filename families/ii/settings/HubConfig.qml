@@ -32,7 +32,7 @@ ContentPage {
     readonly property string sort: Config.options?.hub?.sort ?? "popular"
     readonly property bool grid: (Config.options?.hub?.view ?? "list") === "grid"
     readonly property var shown: Hub.sorted(Hub.items.filter(item => Hub.matches(item, root.kind, root.query, root.filter === "installed")
-        && (root.filter !== "updates" || Hub.stateOf(item) === "update")), root.sort)
+        && (root.filter !== "updates" || (Hub.stateOf(item) === "update" || Boolean(item.reachReview)))), root.sort)
     readonly property var listed: root.shown.slice(0, root.shownCount)
     readonly property var opened: root.openId.length > 0 ? Hub.find(root.openId) : null
     readonly property bool browsing: root.kind === "" && root.query === "" && root.filter === ""
@@ -94,6 +94,8 @@ ContentPage {
 
     // What the main button says and does for an item in this family.
     function actionOf(item: var): var {
+        if (typeof Hub.reviewOf === "function" && Hub.reviewOf(item) && !Hub.busy[item.id])
+            return { text: Translation.tr("Review update"), icon: "shield", tone: "tonal", run: () => root.openItem(item.id) }
         switch (Hub.stateOf(item)) {
         case "installing": return { text: Translation.tr("Installing…"), icon: "downloading", busy: true }
         case "updating": return { text: Translation.tr("Updating…"), icon: "downloading", busy: true }
@@ -102,6 +104,7 @@ ContentPage {
         case "pulled": return { text: Translation.tr("Remove"), icon: "delete", tone: "error", run: () => Hub.remove(item.id) }
         case "blocked": return { text: Translation.tr("Pulled"), icon: "block", tone: "off" }
         case "update": return { text: Translation.tr("Update"), icon: "upgrade", tone: "primary", run: () => Hub.update(item.id) }
+        case "offline": return { text: Translation.tr("Offline"), icon: "cloud_off", tone: "off" }
         case "conflict": return { text: Translation.tr("Name taken"), icon: "block", tone: "off" }
         case "incompatible": return { text: Translation.tr("Needs iNiR %1").arg(item.minInir), icon: "block", tone: "off" }
         case "get": return { text: Translation.tr("Get"), icon: "download", tone: Hub.fits(item, root.family) ? "primary" : "tonal", run: () => Hub.install(item.id) }
@@ -954,6 +957,7 @@ ContentPage {
     component ItemPage: ColumnLayout {
         id: page
         property var item
+        readonly property var review: typeof Hub.reviewOf === "function" ? Hub.reviewOf(page.item) : null
         readonly property bool wide: page.width >= 720
         readonly property var related: Hub.sorted(Hub.items.filter(other => other.id !== page.item?.id && other.kind === page.item?.kind
             && Hub.fits(other, root.family)), "popular").slice(0, 4)
@@ -1034,11 +1038,32 @@ ContentPage {
                 }
                 StyledText {
                     Layout.fillWidth: true
-                    text: [Translation.tr("by %1").arg(root.authorsOf(page.item)), Translation.tr(Hub.kindName(page.item?.kind ?? "")),
+                    text: [Translation.tr(Hub.kindName(page.item?.kind ?? "")),
                         root.whereOf(page.item)].join(" · ")
                     font.pixelSize: Appearance.font.pixelSize.smallie
                     color: SettingsMaterialPreset.supportingColor
                     elide: Text.ElideRight
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Repeater {
+                        model: typeof Hub.authorLinks === "function" ? Hub.authorLinks(page.item) : []
+                        delegate: LinkButton {
+                            required property var modelData
+                            materialIcon: modelData.icon
+                            mainText: modelData.text
+                            Accessible.name: modelData.text
+                            onClicked: Qt.openUrlExternally(modelData.url)
+                        }
+                    }
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    visible: typeof Hub.authorLinks !== "function" && root.authorsOf(page.item).length > 0
+                    text: Translation.tr("by %1").arg(root.authorsOf(page.item))
+                    color: SettingsMaterialPreset.supportingColor
+                    wrapMode: Text.WordWrap
                 }
                 Row {
                     Layout.topMargin: 4
@@ -1077,8 +1102,50 @@ ContentPage {
                 onClicked: Hub.remove(page.item.id)
             }
             ActionButton {
+                visible: page.review === null
                 Layout.alignment: Qt.AlignVCenter
                 item: page.item
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: page.review !== null
+            StyledText {
+                Layout.fillWidth: true
+                text: typeof Hub.reviewText === "function" ? Hub.reviewText(page.item) : ""
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: Appearance.colors.colOnLayer1
+            }
+            RippleButtonWithIcon {
+                visible: Boolean(page.review?.token)
+                enabled: !Hub.busy[page.item?.id]
+                materialIcon: "shield"
+                mainText: Translation.tr("Approve update")
+                onClicked: Hub.approveUpdate(page.item)
+            }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: 4
+            LinkButton {
+                visible: typeof Hub.supportLinks !== "function" && Hub.reportUrl(page.item).length > 0
+                materialIcon: "flag"
+                mainText: Translation.tr("Report")
+                contentColor: Appearance.colors.colError
+                onClicked: Qt.openUrlExternally(Hub.reportUrl(page.item))
+            }
+            Repeater {
+                model: typeof Hub.supportLinks === "function" ? Hub.supportLinks(page.item) : []
+                delegate: LinkButton {
+                    required property var modelData
+                    materialIcon: modelData.icon
+                    mainText: modelData.text
+                    Accessible.name: modelData.text
+                    onClicked: Qt.openUrlExternally(modelData.url)
+                }
             }
         }
 
@@ -1310,13 +1377,7 @@ ContentPage {
                         mainText: Translation.tr("Source and setup guide")
                         onClicked: Qt.openUrlExternally(page.item.page)
                     }
-                    LinkButton {
-                        visible: Hub.reportUrl(page.item).length > 0
-                        materialIcon: "flag"
-                        mainText: Translation.tr("Report")
-                        contentColor: Appearance.colors.colError
-                        onClicked: Qt.openUrlExternally(Hub.reportUrl(page.item))
-                    }
+
                 }
             }
 

@@ -13,7 +13,13 @@ bar = (edit / 'IrisEditBar.qml').read_text()
 card = (edit / 'IrisThemeCard.qml').read_text()
 width = re.search(r'id: sheetContent\s+(?://[^\n]*\n\s*)*width: (.*)', bar)[1]
 grid = re.search(r'            GridLayout \{\n                id: cells\n.*?\n            \}', bar, re.S)[0]
-size = re.search(r'decodeSize: (.*)', card)[1]
+stage = edit / 'IrisThemeStage.qml'
+if stage.is_file():
+    assert 'previewSize: card.previewSize' in card
+    assert 'Math.max(150 * root.d, cardWidth * 0.8)' in grid
+    size = re.search(r'decodeSize: (.*)', stage.read_text())[1].replace('root.previewSize', 'card.previewSize')
+else:
+    size = re.search(r'decodeSize: (.*)', card)[1]
 filter_reset = 'onFilterChanged: sheetFlick.contentY = 0' if 'onFilterChanged: sheetFlick.contentY = 0' in bar else ''
 island = (edit.parent / 'bar/IrisIsland.qml').read_text()
 clock = re.search(r'property real now: Date.now\(\)\s+(Timer \{.*?\n    \})', island, re.S)[1]

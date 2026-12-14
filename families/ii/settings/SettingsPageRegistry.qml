@@ -1214,6 +1214,13 @@ Singleton {
         {
             pageIndex: 1, pageName: root.pages[1].name,
             section: Translation.tr("Lock screen"),
+            label: Translation.tr("Login screen"),
+            description: Translation.tr("Where you sign in after starting the computer. Automatic wears the look of the family you use."),
+            keywords: ["sddm", "login", "greeter", "sign in", "boot", "login style", "classic", "iris", "waffle"]
+        },
+        {
+            pageIndex: 1, pageName: root.pages[1].name,
+            section: Translation.tr("Lock screen"),
             label: Translation.tr("Lock screen"),
             description: Translation.tr("Lock screen behaviour and style"),
             keywords: ["lock", "screen", "hyprlock", "blur", "password", "security"]
@@ -1458,7 +1465,7 @@ Singleton {
             section: Translation.tr("Screen recording"),
             label: Translation.tr("Screen recording"),
             description: Translation.tr("Screen recording settings and shortcuts"),
-            keywords: ["screen", "record", "recording", "video", "capture", "wf-recorder", "audio", "system sound", "desktop audio", "microphone", "mic", "mix", "pipewire", "discord", "compress", "10mb"]
+            keywords: ["screen", "record", "recording", "video", "capture", "gpu-screen-recorder", "audio", "system sound", "desktop audio", "microphone", "mic", "mix", "pipewire", "discord", "compress", "10mb"]
         },
         {
             pageIndex: 6, pageName: root.pages[6].name,

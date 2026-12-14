@@ -15,12 +15,17 @@ import qs.modules.iris.preview
 // here (PrismPanel takes their rows out of the groups). PrismModel.leads says what each page leads with.
 Column {
     id: root
+    property bool ready: false
+    readonly property bool reading: root.visible || !root.ready
+    Component.onCompleted: root.ready = true
     property string page: ""
     readonly property var lead: PrismModel.leads[root.page] ?? ({})
     readonly property string live: String(root.lead.live ?? "")
+    readonly property var retained: ({ tiles: [] })
     readonly property var tiles: {
+        if (!root.reading) return root.retained.tiles
         const _ = PrismModel.revision
-        return Array.from(root.lead.tiles ?? []).map(([path, glyph]) => {
+        root.retained.tiles = Array.from(root.lead.tiles ?? []).map(([path, glyph]) => {
             if (path.startsWith("live:")) {
                 const live = IrisOptions.dailySwitches.find(entry => entry.id === path.slice(5))
                 return live ? { key: path, glyph: glyph, live: live, label: live.label } : null
@@ -28,6 +33,7 @@ Column {
             const row = PrismModel.find(path)
             return row && PrismModel.shown(row) ? { key: path, glyph: glyph, row: row, label: row.label } : null
         }).filter(tile => tile !== null)
+        return root.retained.tiles
     }
     spacing: PrismTheme.dp(14)
 
@@ -41,22 +47,25 @@ Column {
 
     Rectangle {
         id: plate
-        readonly property real pad: PrismTheme.dp(14)
         // A lead that names its scene shows it beside the tiles: what they switch, seen as it switches.
         readonly property bool staged: String(root.lead.scene ?? "").length > 0
+        // Tiles stand on the page, each its own wash, and a scene beside them stands there too: nothing boxed.
+        readonly property real pad: 0
+        // The air between the scene and its tiles, now that no plate holds them together.
+        readonly property real gap: PrismTheme.dp(20)
         readonly property bool side: plate.staged && root.width >= PrismTheme.dp(620)
         visible: root.tiles.length > 0
         width: root.width
         height: plate.side ? Math.max(scene.height, grid.implicitHeight) + 2 * plate.pad
-            : (plate.staged ? scene.height + plate.pad : 0) + grid.implicitHeight + 2 * plate.pad
+            : (plate.staged ? scene.height + plate.gap : 0) + grid.implicitHeight + 2 * plate.pad
         radius: PrismTheme.cardRadius
-        color: PrismTheme.card
+        color: "transparent"
         IrisGroupPreview {
             id: scene
             visible: plate.staged
             x: plate.pad
             y: plate.pad
-            width: !plate.staged ? 0 : plate.side ? Math.round((root.width - 3 * plate.pad) * 0.6) : root.width - 2 * plate.pad
+            width: !plate.staged ? 0 : plate.side ? Math.round((root.width - plate.gap) * 0.6) : root.width - 2 * plate.pad
             height: Math.round(scene.width / 2)
             radius: PrismTheme.dp(12)
             section: String(root.lead.scene ?? "")
@@ -67,12 +76,17 @@ Column {
         }
         Flow {
             id: grid
-            x: plate.side ? scene.x + scene.width + plate.pad : plate.pad
-            y: plate.side ? plate.pad + Math.max(0, Math.round((scene.height - grid.implicitHeight) / 2))
-                : plate.staged ? scene.y + scene.height + plate.pad : plate.pad
+            x: plate.side ? scene.x + scene.width + plate.gap : plate.pad
+            // Beside the scene the tiles start at its top edge, read first, like a caption.
+            y: plate.side ? plate.pad
+                : plate.staged ? scene.y + scene.height + plate.gap : plate.pad
             width: plate.side ? root.width - grid.x - plate.pad : root.width - 2 * plate.pad
             spacing: PrismTheme.dp(8)
-            readonly property int columns: Math.max(1, Math.min(root.tiles.length, Math.floor((width + spacing) / (PrismTheme.dp(196) + spacing))))
+            // Keep short rows at tile width. Balance wrapped rows so four tiles sit in two pairs.
+            readonly property int capacity: plate.side ? 1 : Math.max(1, Math.floor((width + spacing) / (PrismTheme.dp(196) + spacing)))
+            readonly property int columns: root.tiles.length > capacity
+                ? Math.ceil(root.tiles.length / Math.ceil(root.tiles.length / capacity))
+                : Math.min(capacity, Math.max(3, root.tiles.length))
             readonly property real tileWidth: Math.floor((width - (columns - 1) * spacing) / columns)
             // Every tile as tall as the tallest, so a two-line name never leaves a ragged row.
             property real rowHeight: PrismTheme.dp(56)
@@ -88,7 +102,14 @@ Column {
                 delegate: PrismTile {
                     id: tile
                     required property var modelData
-                    readonly property var value: { const _ = PrismModel.revision; return tile.modelData.live ? tile.modelData.live.state() : PrismModel.read(tile.modelData.row) }
+                    readonly property var retained: ({ value: undefined, says: "" })
+                    readonly property var value: {
+                        if (tile.visible || !root.ready) {
+                            const _ = PrismModel.revision
+                            tile.retained.value = tile.modelData.live ? tile.modelData.live.state() : PrismModel.read(tile.modelData.row)
+                        }
+                        return tile.retained.value
+                    }
                     readonly property bool flips: Boolean(tile.modelData.live) || String(tile.modelData.row?.kind) === "switch"
                     width: grid.tileWidth
                     height: grid.rowHeight
@@ -98,7 +119,10 @@ Column {
                     isSwitch: tile.flips
                     glyph: tile.modelData.glyph
                     label: Translation.tr(tile.modelData.label)
-                    says: tile.modelData.live ? (tile.value ? Translation.tr("On") : Translation.tr("Off")) : PrismModel.sayNow(tile.modelData.row)
+                    says: {
+                        if (tile.visible || !root.ready) tile.retained.says = tile.modelData.live ? (tile.value ? Translation.tr("On") : Translation.tr("Off")) : PrismModel.sayNow(tile.modelData.row)
+                        return tile.retained.says
+                    }
                     onClicked: {
                         if (tile.modelData.live) tile.modelData.live.set(!tile.value)
                         else if (tile.flips) PrismModel.write(tile.modelData.row, !Boolean(tile.value))
@@ -116,14 +140,12 @@ Column {
         readonly property var devices: card.isSink ? Audio.outputDevices : Audio.inputDevices
         readonly property bool muted: card.isSink ? Boolean(Audio.sink?.audio?.muted) : Audio.micMuted
         readonly property real level: card.isSink ? Audio.value : Audio.micVolume
-        radius: PrismTheme.cardRadius
-        color: PrismTheme.card
-        implicitHeight: body.implicitHeight + 2 * PrismTheme.dp(20)
+        // On the page itself, nothing boxed: the device's name, its level and where else it plays.
+        color: "transparent"
+        implicitHeight: body.implicitHeight
         Column {
             id: body
-            x: PrismTheme.dp(20)
-            y: PrismTheme.dp(20)
-            width: card.width - 2 * PrismTheme.dp(20)
+            width: card.width
             spacing: PrismTheme.dp(12)
             Column {
                 width: parent.width
@@ -198,11 +220,12 @@ Column {
         Column {
             id: mixer
             readonly property bool two: mixer.width >= PrismTheme.dp(640)
-            readonly property real cell: mixer.two ? Math.floor((mixer.width - PrismTheme.dp(14)) / 2) : mixer.width
-            spacing: PrismTheme.dp(14)
+            readonly property real cell: mixer.two ? Math.floor((mixer.width - PrismTheme.dp(40)) / 2) : mixer.width
+            spacing: PrismTheme.dp(22)
             Grid {
                 columns: mixer.two ? 2 : 1
-                spacing: PrismTheme.dp(14)
+                columnSpacing: PrismTheme.dp(40)
+                rowSpacing: PrismTheme.dp(22)
                 DeviceCard {
                     id: out
                     isSink: true
@@ -219,14 +242,11 @@ Column {
             Rectangle {
                 visible: Audio.outputAppNodes.length > 0
                 width: mixer.width
-                height: apps.implicitHeight + 2 * PrismTheme.dp(20)
-                radius: PrismTheme.cardRadius
-                color: PrismTheme.card
+                height: apps.implicitHeight
+                color: "transparent"
                 Column {
                     id: apps
-                    x: PrismTheme.dp(20)
-                    y: PrismTheme.dp(20)
-                    width: parent.width - 2 * PrismTheme.dp(20)
+                    width: parent.width
                     spacing: PrismTheme.dp(8)
                     PrismText {
                         text: Translation.tr("Apps playing")
@@ -274,13 +294,11 @@ Column {
         Rectangle {
             id: charge
             readonly property real share: Math.max(0, Math.min(1, Battery.percentage))
-            implicitHeight: PrismTheme.dp(168)
-            radius: PrismTheme.cardRadius
-            color: PrismTheme.card
+            implicitHeight: PrismTheme.dp(132)
+            color: "transparent"
             PrismText {
                 id: big
-                x: PrismTheme.dp(24)
-                y: PrismTheme.dp(14)
+                y: 0
                 text: Math.round(charge.share * 100) + "%"
                 figures: true
                 font.pixelSize: PrismTheme.dp(68)
@@ -291,17 +309,16 @@ Column {
                 anchors.left: big.right
                 anchors.leftMargin: PrismTheme.dp(14)
                 anchors.baseline: big.baseline
-                width: charge.width - x - PrismTheme.dp(24)
+                width: charge.width - x
                 text: Battery.isCharging ? Translation.tr("Charging") : Battery.onBattery ? Translation.tr("On battery") : Translation.tr("Plugged in")
                 color: PrismTheme.ink2
                 font.pixelSize: PrismTheme.row
                 font.weight: Font.Medium
             }
             Rectangle {
-                x: PrismTheme.dp(24)
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: PrismTheme.dp(26)
-                width: charge.width - 2 * PrismTheme.dp(24)
+                anchors.bottomMargin: PrismTheme.dp(14)
+                width: charge.width
                 height: PrismTheme.dp(14)
                 radius: height / 2
                 color: PrismTheme.track

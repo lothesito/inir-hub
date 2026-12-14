@@ -38,25 +38,23 @@ Item {
             centre: Qt.point(0.62, 0.4)
             thickness: 0.6
         }
-        Image {
+        PrismEditorialImage {
             id: picture
             anchors.fill: parent
-            source: Wallpapers.stillUrlFor(root.worn)
-            sourceSize.width: Math.round(desk.width * 1.5)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            scale: deskArea.containsMouse ? 1.015 : 1
-            Behavior on scale { NumberAnimation { duration: PrismTheme.ms(520); easing.type: Easing.OutCubic } }
+            wallpaperPath: root.worn
+            decodeWidth: Math.round(desk.width * 1.5)
+            tracker: desk
         }
         // A step of smoke at the foot so the keys hold over a bright picture.
         Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            height: Math.round(parent.height * 0.36)
+            height: Math.max(PrismTheme.dp(98), Math.round(parent.height * 0.42))
             gradient: Gradient {
                 GradientStop { position: 0; color: "transparent" }
-                GradientStop { position: 1; color: Qt.alpha(PrismTheme.night, 0.55) }
+                GradientStop { position: 0.68; color: PrismTheme.spot }
+                GradientStop { position: 1; color: PrismTheme.spot }
             }
         }
         MouseArea {
@@ -73,7 +71,7 @@ Item {
             x: PrismTheme.dp(22)
             anchors.bottom: parent.bottom
             anchors.bottomMargin: PrismTheme.dp(22)
-            width: parent.width * 0.5
+            width: Math.max(1, actions.x - x - PrismTheme.dp(12))
             spacing: PrismTheme.dp(2)
             PrismText {
                 width: parent.width
@@ -81,6 +79,7 @@ Item {
                 color: PrismTheme.paper
                 font.pixelSize: PrismTheme.head
                 font.weight: Font.DemiBold
+                elide: Text.ElideRight
             }
             PrismText {
                 width: parent.width
@@ -92,17 +91,23 @@ Item {
             }
         }
         Row {
+            id: actions
             anchors.right: parent.right
             anchors.rightMargin: PrismTheme.dp(20)
             anchors.bottom: parent.bottom
             anchors.bottomMargin: PrismTheme.dp(20)
             spacing: PrismTheme.dp(10)
             PrismRound {
+                id: next
                 anchors.verticalCenter: parent.verticalCenter
                 overArt: true
                 smoked: true
                 implicitWidth: PrismTheme.dp(36)
                 glyph: "shuffle"
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Keys.onReturnPressed: clicked()
+                Keys.onSpacePressed: clicked()
                 Accessible.name: Translation.tr("Next wallpaper")
                 onClicked: Wallpapers.nextWallpaper(Appearance.m3colors.darkmode, NiriService.currentOutput)
             }
@@ -137,12 +142,12 @@ Item {
                     color: PrismTheme.fill
                     scale: tile.pressed ? 0.97 : 1
                     Behavior on scale { NumberAnimation { duration: PrismTheme.ms(140); easing.type: Easing.OutCubic } }
-                    Image {
+                    PrismEditorialImage {
+                        id: thumb
                         anchors.fill: parent
-                        source: Wallpapers.stillUrlFor(tile.modelData)
-                        sourceSize.width: PrismTheme.dp(340)
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
+                        wallpaperPath: tile.modelData
+                        decodeWidth: PrismTheme.dp(340)
+                        tracker: tile
                         opacity: tile.containsMouse ? 1 : 0.88
                         Behavior on opacity { NumberAnimation { duration: PrismTheme.ms(140); easing.type: Easing.OutCubic } }
                     }
@@ -151,18 +156,24 @@ Item {
         }
         MouseArea {
             id: all
-            // With few to go back to, the way to all of them takes the rest of the line.
-            width: root.width - (root.tileW + root.gap) * root.choices.length
+            // One tile's room whatever the count: stretched over the rest of a short line it read as an empty box.
+            width: root.tileW
             height: root.tileH
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             Accessible.role: Accessible.Button
             Accessible.name: Translation.tr("All wallpapers")
+            activeFocusOnTab: true
+            Keys.onReturnPressed: PrismModel.openWallpaperGallery()
+            Keys.onSpacePressed: PrismModel.openWallpaperGallery()
             onClicked: PrismModel.openWallpaperGallery()
             Rectangle {
                 anchors.fill: parent
                 radius: PrismTheme.dp(16)
-                color: all.pressed ? PrismTheme.fillPress : all.containsMouse ? PrismTheme.fillHover : PrismTheme.card
+                // A way on, not a picture: no plate at rest, the wash only under the pointer or the keys.
+                color: all.pressed ? PrismTheme.fillPress : all.containsMouse || all.activeFocus ? PrismTheme.fillHover : Qt.alpha(PrismTheme.fillHover, 0)
+                border.width: all.activeFocus ? 1 : 0
+                border.color: PrismTheme.navVoice
                 Behavior on color { ColorAnimation { duration: PrismTheme.ms(120); easing.type: Easing.OutCubic } }
             }
             Column {
@@ -177,7 +188,7 @@ Item {
                 PrismText {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: Translation.tr("All wallpapers")
-                    color: PrismTheme.ink2
+                    color: all.containsMouse || all.activeFocus ? PrismTheme.ink : PrismTheme.ink2
                     font.pixelSize: PrismTheme.small
                     font.weight: Font.Medium
                 }

@@ -111,35 +111,19 @@ Rectangle {
         }
     }
 
+    LCover {
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: Lattice.s(158)
+    }
+
     RowLayout {
         anchors.fill: parent
         anchors.margins: Looks.dp(16)
         spacing: Looks.dp(14)
 
-        // Album art
-        Rectangle {
-            Layout.preferredWidth: Looks.dp(104)
-            Layout.preferredHeight: Looks.dp(104)
-            radius: Looks.radius.medium
-            color: Looks.colors.bg1Base
-            clip: true
-
-            StyledImage {
-                id: artImage
-                anchors.fill: parent
-                source: MediaArtwork.displaySource
-                fillMode: Image.PreserveAspectCrop
-                cache: false
-                sourceSize: Qt.size(width * 2, height * 2)
-            }
-
-            FluentIcon {
-                anchors.centerIn: parent
-                icon: "music-note-2"
-                implicitSize: 32
-                visible: !MediaArtwork.ready || artImage.status !== Image.Ready
-            }
-        }
+        Item { Layout.preferredWidth: Lattice.s(122) }
 
         // Info + controls
         ColumnLayout {
@@ -174,23 +158,11 @@ Rectangle {
                             const de = root.activePlayer?.desktopEntry ?? "";
                             const identity = (root.activePlayer?.identity ?? "").toLowerCase();
                             
-                            // Special cases for common players
-                            if (identity.includes("spotify")) return Quickshell.iconPath("spotify", "");
-                            if (identity.includes("firefox")) return Quickshell.iconPath("firefox", "");
-                            if (identity.includes("chrome")) return Quickshell.iconPath("google-chrome", "");
-                            if (identity.includes("chromium")) return Quickshell.iconPath("chromium", "");
-                            if (identity.includes("vlc")) return Quickshell.iconPath("vlc", "");
-                            if (identity.includes("mpv")) return Quickshell.iconPath("mpv", "");
-                            if (identity.includes("youtube")) return Quickshell.iconPath("youtube", "");
-                            
-                            // Try desktop entry icon
-                            const entry = DesktopEntries.byId(de) ?? DesktopEntries.heuristicLookup(de);
-                            if (entry?.icon) return AppSearch.resolveIcon(entry.icon, "");
-                            
-                            // Fallback to identity as icon name
-                            if (identity) return Quickshell.iconPath(identity, "");
-                            
-                            return "";
+                            const entry = de ? DesktopEntries.byId(de) ?? DesktopEntries.heuristicLookup(de) : null
+                            const aliases = { spotify: "spotify", firefox: "firefox", chrome: "google-chrome",
+                                chromium: "chromium", vlc: "vlc", mpv: "mpv", youtube: "youtube", "yt music": "youtube-music" }
+                            const match = Object.keys(aliases).find(key => identity.includes(key))
+                            return AppSearch.iconSource([entry?.icon, aliases[match], de, identity], "audio-x-generic")
                         }
                         // Only show if loaded successfully
                         visible: status === Image.Ready

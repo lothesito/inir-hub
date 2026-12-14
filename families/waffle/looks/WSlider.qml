@@ -10,7 +10,7 @@ Slider {
     property string tooltipContent: String(Math.round(value * 100))
     property bool scrollable: false
     property bool _userInteracting: false
-    readonly property real thumbSize: Lattice.s(22)
+    property real thumbSize: Lattice.s(22)
     readonly property real trackInset: root.thumbSize / 2
 
     implicitHeight: Lattice.s(32)
@@ -52,12 +52,11 @@ Slider {
             height: root.trackWidth
             radius: height / 2
             color: Lattice.track
-            Rectangle {
+            LFill {
                 anchors.left: parent.left
                 width: parent.width * root.visualPosition
                 height: parent.height
-                radius: height / 2
-                color: root.enabled ? Lattice.accent : Lattice.textDisabled
+                tone: root.enabled ? Lattice.accent : Lattice.textDisabled
             }
         }
     }

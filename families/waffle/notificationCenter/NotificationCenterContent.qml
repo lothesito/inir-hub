@@ -22,6 +22,21 @@ WBarAttachedPanelContent {
     readonly property int notificationCount: Notifications.list.length
     readonly property bool hasNotifications: notificationCount > 0
 
+    property real openCalendarHeight: 0
+    Binding on openCalendarHeight {
+        when: !root.collapsed
+        value: calendarPane.implicitHeight
+        restoreMode: Binding.RestoreNone
+    }
+    readonly property real roomBesideOpenCalendar: root._screenH - Looks.barReach(root._screen) - root.visualMargin * 2
+        - root.openCalendarHeight - contentLayout.spacing - Looks.dp(8)
+    function fitCalendar(): void {
+        if (root.roomBesideOpenCalendar < Looks.dp(200))
+            root.collapsed = true
+    }
+    onPresentedChanged: if (root.presented) root.fitCalendar()
+    Component.onCompleted: if (root.presented) Qt.callLater(root.fitCalendar)
+
     contentItem: ColumnLayout {
         id: contentLayout
         spacing: Looks.dp(12)
@@ -35,6 +50,7 @@ WBarAttachedPanelContent {
                 - calendarPane.implicitHeight - contentLayout.spacing - Looks.dp(8)
             Layout.preferredHeight: notificationPane.implicitHeight
             implicitWidth: notificationPane.implicitWidth
+            visible: notificationArea.room >= paneContent.headerHeight
 
             WPane {
                 id: notificationPane
@@ -45,9 +61,10 @@ WBarAttachedPanelContent {
                 screenWidth: root._screenW
                 screenHeight: root._screenH
                 contentItem: NotificationPaneContent {
-                    implicitWidth: calendarColumnLayout.implicitWidth
+                    id: paneContent
+                    implicitWidth: Lattice.s(358)
                     // a pane draws at its content's size: the cap goes to the content
-                    maxHeight: Math.max(Looks.dp(200), Math.min(Looks.dp(640), notificationArea.room))
+                    maxHeight: Math.max(paneContent.headerHeight, Math.min(Looks.dp(640), notificationArea.room))
                 }
             }
         }
@@ -55,7 +72,7 @@ WBarAttachedPanelContent {
         // Calendar pane
         WPane {
             id: calendarPane
-                nativeBackdrop: root.nativeBackdrop
+            nativeBackdrop: root.nativeBackdrop
             Layout.fillWidth: true
             screenX: root.panelScreenX + root.visualMargin
             screenY: root.panelScreenY + root.visualMargin + notificationArea.height + Looks.dp(12)
@@ -67,10 +84,6 @@ WBarAttachedPanelContent {
                     Layout.fillWidth: true
                     collapsed: root.collapsed
                     onCollapsedChanged: if (collapsed !== root.collapsed) root.collapsed = collapsed
-                }
-
-                WPanelSeparator {
-                    visible: !root.collapsed
                 }
 
                 CalendarWidget {

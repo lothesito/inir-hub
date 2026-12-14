@@ -20,11 +20,8 @@ Item { // Bar content region
     layer.enabled: Appearance.shouldDesaturate("bar") && root.visible
     layer.effect: ShellDesaturationEffect {}
 
-    PaletteFade {
-        anchors.fill: parent
-        target: root
-        active: root.visible
-    }
+    // Recolour the live surface in place. A frozen image of its modules can
+    // overlap their new geometry/content during a palette change (#372).
 
     property var screen: root.QsWindow.window?.screen
     property alias backgroundItem: barBackground
@@ -74,6 +71,7 @@ Item { // Bar content region
         popupAbove: Config.options?.material?.bar?.bottom ?? false
         closeOnFocusLost: true
         closeOnHoverLost: true
+        closeOnHoverLostAfterEntered: true
 
         model: [
             {
@@ -1717,7 +1715,7 @@ Item { // Bar content region
             property color colText: root.regaliaEverywhere
                 ? (toggled ? Appearance.regalia.primaryPlateInk : Appearance.regalia.onColor)
                 : root.zzzEverywhere
-                ? (toggled ? Appearance.zzz.onAccentSoft : Appearance.zzz.ink)
+                ? (toggled ? Appearance.zzz.inkOnAccentSoft : Appearance.zzz.ink)
                 : toggled ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer0
 
             Behavior on colText {

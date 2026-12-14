@@ -17,6 +17,21 @@ Singleton {
     property bool altSwitcherOpen: false
     property bool clipboardOpen: false
     property bool taskViewOpen: false
+    property string taskViewOutput: ""
+
+    function openTaskView(output: string): void {
+        taskViewOutput = output || GlobalStates.focusedScreen?.name || ""
+        taskViewOpen = true
+    }
+
+    function closeAll(): void {
+        actionCenterOpen = false
+        notificationCenterOpen = false
+        widgetsOpen = false
+        altSwitcherOpen = false
+        clipboardOpen = false
+        taskViewOpen = false
+    }
 
     // Close other waffle popups when one opens (unless allowMultiplePanels is enabled)
     readonly property bool _allowMultiple: Config.options?.waffles?.behavior?.allowMultiplePanels ?? false
@@ -26,6 +41,7 @@ Singleton {
             notificationCenterOpen = false
             widgetsOpen = false
             clipboardOpen = false
+            taskViewOpen = false
         }
     }
     onNotificationCenterOpenChanged: {
@@ -35,6 +51,7 @@ Singleton {
                 actionCenterOpen = false
                 widgetsOpen = false
                 clipboardOpen = false
+                taskViewOpen = false
             }
             // Mark notifications as read when opening notification center
             Notifications.timeoutAll();
@@ -47,6 +64,7 @@ Singleton {
             actionCenterOpen = false
             notificationCenterOpen = false
             clipboardOpen = false
+            taskViewOpen = false
         }
     }
     onClipboardOpenChanged: {
@@ -76,6 +94,7 @@ Singleton {
                 root.notificationCenterOpen = false
                 root.widgetsOpen = false
                 root.clipboardOpen = false
+                root.taskViewOpen = false
             }
         }
     }

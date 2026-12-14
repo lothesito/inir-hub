@@ -302,7 +302,7 @@ ContentPage {
                     if (!_ready) return;
                     Config.setNestedValue("appearance.wallpaperTheming.colorStrength", value / 100)
                     if (ThemeService.isAutoTheme)
-                        Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch"])
+                        Quickshell.execDetached([...Directories.wallpaperSwitchCommand, "--noswitch"])
                 }
 
                 StyledToolTip {
@@ -721,7 +721,7 @@ ContentPage {
                 Timer {
                     id: colorRegenTimer
                     interval: 1000
-                    onTriggered: Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch"])
+                    onTriggered: Quickshell.execDetached([...Directories.wallpaperSwitchCommand, "--noswitch"])
                 }
 
                 // Visual monitor layout
@@ -1401,7 +1401,7 @@ ContentPage {
                                         StyledText {
                                             text: Translation.tr("Change")
                                             font.pixelSize: Appearance.font.pixelSize.small
-                                            color: Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer
+                                            color: Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer
                                             Behavior on color {
                                                 enabled: Appearance.animationsEnabled
                                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -2368,7 +2368,7 @@ ContentPage {
                     buttonRadius: Appearance.zzzEverywhere ? Appearance.zzz.controlRadius : Appearance.rounding.small
                     materialIcon: "refresh"
                     mainText: Translation.tr("Reload shell")
-                    onClicked: Quickshell.execDetached(["bash", Quickshell.shellPath("scripts/restart-shell.sh")])
+                    onClicked: Quickshell.execDetached([Directories.inir, "restart", "-c", Directories.shellRootPath])
                 }
 
                 RippleButtonWithIcon {

@@ -39,7 +39,10 @@ Flickable {
     // delegate reads `glyph` and `name` from its Loader.
     property Component markDelegate: null
     // How wide the column reads; a host with its own measure (Prism) sets it, so the page runs under its head.
+    property Component pageHeading: null
     property real measure: 820 * root.d
+    // A host that boxes nothing (Prism) sets it: the list and the inspector stand on its page, ruled by hairlines alone.
+    property bool bare: false
     function categoryTint(name: string): color { return IrisStyle.identityColor(IrisBinds.tintOf(name)) }
     function parseCombo(combo: string): var {
         if (!combo || combo.length === 0) return { mods: [], key: "" }
@@ -121,6 +124,12 @@ Flickable {
         x: Math.round((root.width - width) / 2)
         y: Math.round(6 * root.d)
         spacing: 14 * root.d
+        Loader {
+            Layout.fillWidth: true
+            active: root.pageHeading !== null
+            visible: active
+            sourceComponent: root.pageHeading
+        }
 
         // The keyboard first, on what Mod does: every key's bind at a glance, changed where it sits.
         IrisKeyboardMap {
@@ -129,6 +138,7 @@ Flickable {
             visible: root.hasEnriched
             startHeld: ["Mod"]
             choosing: false
+            bare: root.bare
         }
 
         Rectangle {
@@ -192,7 +202,7 @@ Flickable {
             Layout.fillWidth: true
             implicitHeight: categoryList.implicitHeight
             radius: IrisStyle.radiusTile
-            color: IrisStyle.readingCard
+            color: root.bare ? "transparent" : IrisStyle.readingCard
             visible: root.shownCategories.length > 0
             Column {
                 id: categoryList
@@ -217,7 +227,7 @@ Flickable {
             Layout.fillWidth: true
             implicitHeight: addColumn.implicitHeight
             radius: IrisStyle.radiusTile
-            color: IrisStyle.readingCard
+            color: root.bare ? "transparent" : IrisStyle.readingCard
             Column {
                 id: addColumn
                 width: parent.width
@@ -232,7 +242,7 @@ Flickable {
                         anchors.fill: parent
                         anchors.margins: 3 * root.d
                         radius: IrisStyle.radiusRow
-                        color: addHeader.containsMouse ? IrisStyle.fillQuiet : "transparent"
+                        color: addHeader.containsMouse ? IrisStyle.quietHover : "transparent"
                     }
                     MaterialSymbol {
                         anchors.left: parent.left
@@ -271,13 +281,11 @@ Flickable {
         width: parent ? parent.width : 0
         implicitHeight: categoryColumn.implicitHeight
 
-        Rectangle {
+        IrisHairline {
             visible: category.index > 0
             anchors.left: parent.left
             anchors.leftMargin: root.markInset
             anchors.right: parent.right
-            height: 1
-            color: IrisStyle.hairline
         }
         Column {
             id: categoryColumn
@@ -296,7 +304,7 @@ Flickable {
                     anchors.fill: parent
                     anchors.margins: 3 * root.d
                     radius: IrisStyle.radiusRow
-                    color: header.containsMouse ? IrisStyle.fillQuiet : "transparent"
+                    color: header.containsMouse ? IrisStyle.quietHover : "transparent"
                     Behavior on color { ColorAnimation { duration: IrisStyle.duration(110); easing.type: IrisStyle.feedbackEasing } }
                 }
                 IrisSquircle {
@@ -362,13 +370,11 @@ Flickable {
         implicitHeight: Math.round(40 * root.d) + (editorLoader.active ? editorLoader.implicitHeight : 0)
 
         HoverHandler { id: rowHover }
-        Rectangle {
+        IrisHairline {
             anchors.left: parent.left
             anchors.leftMargin: root.markInset
             anchors.right: parent.right
             anchors.top: parent.top
-            height: 1
-            color: IrisStyle.hairline
         }
         IrisText {
             anchors.left: parent.left

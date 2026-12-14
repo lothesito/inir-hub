@@ -11,6 +11,9 @@ import qs.modules.iris.prism.controls
 // share a line; everything else takes the whole width. A part of the group gets its own caption.
 Item {
     id: root
+    property bool ready: false
+    readonly property bool reading: root.visible || !root.ready
+    Component.onCompleted: root.ready = true
     property string title: ""
     property var rows: []
     property bool editable: true
@@ -41,18 +44,31 @@ Item {
         }
         return ""
     }
+    readonly property var retained: ({ lines: [] })
     readonly property var lines: {
+        if (!root.reading) return root.retained.lines
         const out = []
         const list = root.rows
         for (let i = 0; i < list.length; i++) {
             const row = list[i]
             const next = list[i + 1]
-            const shape = root.twoUp ? root.shapeOf(row) : ""
+            // The head's own row has no name over it: beside a named one the two controls would sit on different lines.
+            const shape = root.twoUp && String(row.key) !== root.headlessKey ? root.shapeOf(row) : ""
             if (shape.length > 0 && next && root.shapeOf(next) === shape && String(next.spec?.part ?? "") === String(row.spec?.part ?? "")) {
                 out.push({ key: row.key + "+" + next.key, rows: [row, next], shape: shape, first: i })
                 i++
             } else out.push({ key: row.key, rows: [row], shape: "", first: i })
         }
+        const previous = root.retained.lines
+        let same = out.length === previous.length
+        for (let i = 0; i < out.length; i++) {
+            const a = out[i], b = previous[i]
+            if (b && a.key === b.key && a.shape === b.shape && a.first === b.first
+                && a.rows.length === b.rows.length && a.rows.every((row, j) => row === b.rows[j])) out[i] = b
+            else same = false
+        }
+        if (same) return previous
+        root.retained.lines = out
         return out
     }
 
@@ -95,6 +111,8 @@ Item {
                     readonly property bool stackedPair: paired && entry.modelData.shape === "field"
                     spacing: root.gap
                     PrismRow {
+                        id: first
+                        mate: parent.stackedPair ? second.item?.nameHeight ?? 0 : 0
                         width: parent.paired ? root.half : body.width
                         row: entry.modelData.rows[0]
                         editable: root.editable
@@ -118,6 +136,7 @@ Item {
                             row: entry.modelData.rows[1]
                             editable: root.editable
                             stacked: second.stackedPair
+                            mate: second.stackedPair ? first.nameHeight : 0
                             // The pair's two halves are one line: the same density, names and controls on one level.
                             paired: !second.stackedPair
                             compact: root.compact

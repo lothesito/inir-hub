@@ -1,4 +1,5 @@
 pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -7,481 +8,232 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions
-import qs.modules.common.widgets
 import qs.modules.waffle.looks
 
-// Waffle Next Start: one sheet under the search. Pinned apps on soft tiles, what is open now as cards under them, and
-// the places people go from Start (their account, files, settings, power) along the footer.
-WPanelPageColumn {
+ColumnLayout {
     id: root
-
+    spacing: 0
     signal allAppsClicked()
+    readonly property var options: Config.options?.waffles?.startMenu ?? ({})
+    readonly property var pinnedApps: Config.options?.apps?.pinned ?? []
+    readonly property bool showLabels: root.options.showLabels ?? true
+    readonly property real textScale: Math.max(0.8, Math.min(1.5, root.options.scale ?? 1))
+    readonly property bool showRunning: (root.options.layout ?? "balanced") === "balanced" && height >= Lattice.s(300)
+    readonly property bool inlineApps: root.showRunning && height >= Lattice.s(320)
+    readonly property var openApps: TaskbarApps.apps.filter(app => (app?.toplevels?.length ?? 0) > 0)
+        .slice(0, root.height >= Lattice.s(480) ? 4 : root.height >= Lattice.s(400) ? 2 : 1)
 
-    property list<string> pinnedApps: Config.options?.apps?.pinned ?? []
-    // what is open now, one card per app, from the taskbar's own list: it knows every compositor's windows
-    readonly property var openApps: TaskbarApps.apps.filter(app => (app?.toplevels?.length ?? 0) > 0).slice(0, 4)
-
-    function close(): void {
-        GlobalStates.searchOpen = false
-    }
-
+    function close(): void { GlobalStates.searchOpen = false }
     function focusApp(app: var): void {
         const toplevel = app?.toplevels?.[0] ?? null
         const niriId = Number(toplevel?.niriWindowId ?? -1)
-        if (CompositorService.isNiri && niriId > 0)
-            NiriService.focusWindow(niriId)
-        else
-            toplevel?.activate()
+        if (CompositorService.isNiri && niriId > 0) NiriService.focusWindow(niriId)
+        else toplevel?.activate()
         root.close()
     }
+    function launch(id: string): void {
+        const entry = DesktopEntries.heuristicLookup(id)
+        if (entry) { AppSearch.launchEntry(entry); root.close() }
+    }
 
-    BodyRectangle {
+    ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        clip: true
+        Layout.leftMargin: Lattice.space6
+        Layout.rightMargin: root.inlineApps ? Lattice.space4 : Lattice.space6
+        Layout.bottomMargin: Lattice.space3
+        spacing: Lattice.s(10)
 
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.leftMargin: Looks.dp(24)
-            anchors.rightMargin: Looks.dp(24)
-            anchors.topMargin: Looks.dp(4)
-            anchors.bottomMargin: Looks.dp(18)
-            spacing: Looks.dp(10)
+        RowLayout {
+            Layout.fillWidth: true
+            LText { Layout.leftMargin: Lattice.space4; text: appList.item?.pastPins || !root.pinnedApps.length && root.inlineApps ? Translation.tr("All apps") : Translation.tr("Pinned"); strong: true; Layout.fillWidth: true }
+            LButton {
+                visible: !root.inlineApps
+                text: Translation.tr("All apps")
+                icon: "chevron-right"
+                onClicked: root.allAppsClicked()
+            }
+        }
 
-            RowLayout {
-                Layout.fillWidth: true
-                SectionTitle { text: Translation.tr("Pinned") }
-                Item { Layout.fillWidth: true }
-                WBorderlessButton {
-                    implicitHeight: Looks.dp(28)
-                    implicitWidth: allAppsRow.implicitWidth + Looks.dp(24)
-                    radius: height / 2
-                    colBackground: Qt.alpha(Looks.colors.fg, Looks.dark ? 0.06 : 0.05)
-                    contentItem: Item {
-                        RowLayout {
-                            id: allAppsRow
-                            anchors.centerIn: parent
-                            spacing: Looks.dp(6)
-                            WText { text: Translation.tr("All apps"); font.pixelSize: Looks.font.pixelSize.normal }
-                            FluentIcon { icon: "chevron-right"; implicitSize: Looks.dp(12) }
+        Component {
+            id: pinnedGrid
+            GridView {
+                id: pins
+                implicitHeight: Math.ceil(count / columns) * cellHeight
+                interactive: !root.inlineApps
+                readonly property int columns: Math.max(1, Math.min(Math.max(3, Math.min(8, root.options.columns ?? 6)), Math.floor(width / Lattice.s(76))))
+                cellWidth: Math.floor(width / columns)
+                cellHeight: root.showLabels ? Lattice.s(76 + 20 * root.textScale) : Lattice.s(64)
+                model: root.pinnedApps
+                clip: true
+                reuseItems: true
+                boundsBehavior: Flickable.StopAtBounds
+                keyNavigationEnabled: true
+                currentIndex: count > 0 ? 0 : -1
+                ScrollBar.vertical: LScrollBar {}
+
+                function focusIndex(next: int): void {
+                    if (!count) return
+                    currentIndex = Math.max(0, Math.min(count - 1, next))
+                    positionViewAtIndex(currentIndex, GridView.Contain)
+                    currentItem?.forceActiveFocus()
+                }
+
+                delegate: LButton {
+                    id: tile
+                    required property string modelData
+                    required property int index
+                    readonly property var entry: DesktopEntries.heuristicLookup(tile.modelData)
+                    width: pins.cellWidth - Lattice.space2
+                    height: pins.cellHeight - Lattice.space2
+                    kind: "subtle"
+                    radius: Lattice.radiusCard
+                    tip: tile.entry?.name ?? tile.modelData
+                    showTip: !root.showLabels || pinName.truncated
+                    activeFocusOnTab: activeFocus || tile.index === pins.currentIndex
+                    onClicked: { pins.currentIndex = tile.index; root.launch(tile.modelData) }
+                    onContextRequested: { appMenu.appId = tile.modelData; appMenu.popupFrom(tile) }
+                    Keys.onLeftPressed: pins.focusIndex(tile.index - 1)
+                    Keys.onRightPressed: pins.focusIndex(tile.index + 1)
+                    Keys.onUpPressed: pins.focusIndex(tile.index - pins.columns)
+                    Keys.onDownPressed: pins.focusIndex(tile.index + pins.columns)
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_Home) pins.focusIndex(0)
+                        else if (event.key === Qt.Key_End) pins.focusIndex(pins.count - 1)
+                        else return
+                        event.accepted = true
+                    }
+                    ColumnLayout {
+                        anchors.centerIn: parent
+                        width: parent.width - Lattice.space3
+                        spacing: Lattice.space3
+                        LAppIcon { appId: tile.modelData; size: Lattice.s(36); Layout.alignment: Qt.AlignHCenter }
+                        LText {
+                            id: pinName
+                            visible: root.showLabels
+                            Layout.fillWidth: true
+                            text: tile.tip
+                            kind: "caption"
+                            font.pixelSize: Math.round(Lattice.caption * root.textScale)
+                            horizontalAlignment: Text.AlignHCenter
                         }
                     }
-                    onClicked: root.allAppsClicked()
                 }
-            }
-
-            // Flow reflows when Start resizes; the wrapper centres a row the columns don't fill
-            Item {
-                Layout.fillWidth: true
-                implicitHeight: pinnedFlow.implicitHeight
-
-                Flow {
-                    id: pinnedFlow
-                    readonly property int cellWidth: Looks.dp(90) + spacing
-                    // six across, as Windows has them; fewer when Start is narrow
-                    readonly property int maxCols: Math.max(1, Math.min(6, Math.floor((parent.width + spacing) / cellWidth)))
-                    width: Math.min(parent.width, maxCols * cellWidth - spacing)
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: Looks.dp(2)
-
-                    Repeater {
-                        model: root.pinnedApps.slice(0, 18)
-                        delegate: AppTile {
-                            required property string modelData
-                            required property int index
-                            appId: modelData
-                            animIndex: index
-                        }
-                    }
-                }
-            }
-
-            Item { Layout.fillHeight: true }
-
-            SectionTitle { text: Translation.tr("Recommended") }
-
-            GridLayout {
-                visible: root.openApps.length > 0
-                Layout.fillWidth: true
-                columns: 2
-                rowSpacing: Looks.dp(6)
-                columnSpacing: Looks.dp(8)
-
-                Repeater {
-                    model: root.openApps
-                    delegate: OpenCard {
-                        required property var modelData
-                        required property int index
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        app: modelData
-                        animIndex: index
-                    }
-                }
-            }
-
-            // nothing open yet: the place says what will come to it
-            Rectangle {
-                visible: root.openApps.length === 0
-                Layout.fillWidth: true
-                implicitHeight: Looks.dp(52)
-                radius: Looks.radius.large
-                color: Qt.alpha(Looks.colors.fg, Looks.dark ? 0.04 : 0.03)
-
-                RowLayout {
+                LText {
+                    visible: pins.count === 0
                     anchors.centerIn: parent
-                    spacing: Looks.dp(8)
-                    FluentIcon { icon: "apps"; implicitSize: Looks.dp(16); color: Looks.colors.subfg }
-                    WText {
-                        text: Translation.tr("Apps you open show up here")
-                        color: Looks.colors.subfg
+                    width: parent.width
+                    text: Translation.tr("Pin apps from All apps")
+                    color: Lattice.textSecondary
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+
+        Loader {
+            active: !root.inlineApps
+            visible: active
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: Lattice.s(80)
+            sourceComponent: pinnedGrid
+        }
+
+        Loader {
+            id: appList
+            active: root.inlineApps
+            visible: active
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            sourceComponent: AllAppsContent {
+                embedded: true
+                pinnedHeader: ColumnLayout {
+                    width: ListView.view.width
+                    spacing: Lattice.space3
+                    Loader {
+                        active: root.pinnedApps.length > 0
+                        visible: active
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: item?.implicitHeight ?? 0
+                        sourceComponent: pinnedGrid
+                    }
+                    RowLayout {
+                        visible: root.inlineApps
+                        Layout.fillWidth: true
+                        LButton { kind: "subtle"; text: Translation.tr("All apps"); icon: "chevron-right"; onClicked: root.allAppsClicked() }
+                        Item { Layout.fillWidth: true }
+                        LText { visible: root.openApps.length > 0; text: Translation.tr("Running apps"); kind: "caption"; color: Lattice.textSecondary }
+                        Repeater {
+                            model: root.inlineApps ? root.openApps : []
+                            LButton {
+                                id: task
+                                required property var modelData
+                                readonly property string appId: task.modelData?.appId ?? ""
+                                kind: "subtle"
+                                tip: DesktopEntries.heuristicLookup(task.appId)?.name ?? task.appId
+                                onClicked: root.focusApp(task.modelData)
+                                LAppIcon { anchors.centerIn: parent; appId: task.appId; size: Lattice.s(20) }
+                            }
+                        }
                     }
                 }
             }
         }
+        LText {
+            visible: !root.inlineApps && root.showRunning
+            Layout.fillWidth: true
+            text: Translation.tr("Running apps")
+            strong: true
+        }
+        GridLayout {
+            visible: !root.inlineApps && root.showRunning && root.openApps.length > 0
+            Layout.fillWidth: true
+            columns: width < Lattice.s(420) ? 1 : 2
+            rowSpacing: Lattice.space2
+            columnSpacing: Lattice.space3
+            Repeater {
+                model: root.inlineApps ? [] : root.openApps
+                LButton {
+                    id: running
+                    required property var modelData
+                    readonly property string appId: running.modelData?.appId ?? ""
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    implicitHeight: Lattice.s(48)
+                    kind: "subtle"
+                    tip: DesktopEntries.heuristicLookup(running.appId)?.name ?? running.appId
+                    onClicked: root.focusApp(running.modelData)
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: Lattice.space3
+                        spacing: Lattice.space3
+                        LAppIcon { appId: running.appId; size: Lattice.s(28) }
+                        LText { Layout.fillWidth: true; text: running.tip }
+                    }
+                }
+            }
+        }
+        LText {
+            visible: !root.inlineApps && root.showRunning && root.openApps.length === 0
+            Layout.fillWidth: true
+            Layout.bottomMargin: Lattice.space3
+            text: Translation.tr("Apps you open show up here")
+            color: Lattice.textSecondary
+            wrapMode: Text.WordWrap
+        }
     }
-
-    WPanelSeparator {}
 
     StartFooter { Layout.fillWidth: true }
 
-    component SectionTitle: WText {
-        font.pixelSize: Looks.font.pixelSize.large
-        font.weight: Font.DemiBold
-    }
-
-    component AppTile: WBorderlessButton {
-        id: tile
-        required property string appId
-        property int animIndex: 0
-        readonly property var de: DesktopEntries.heuristicLookup(appId)
-        implicitWidth: Looks.dp(90)
-        implicitHeight: Looks.dp(84)
-        radius: Looks.radius.large
-        onClicked: { if (tile.de) AppSearch.launchEntry(tile.de); root.close() }
-
-        // the tiles arrive one after another
-        opacity: 0
-        scale: 0.85
-        Component.onCompleted: {
-            if (Looks.transition.enabled) {
-                tileEntry.start()
-            } else {
-                opacity = 1
-                scale = 1
-            }
-        }
-        SequentialAnimation {
-            id: tileEntry
-            PauseAnimation { duration: Looks.transition.staggerDelay(tile.animIndex, 22) }
-            ParallelAnimation {
-                NumberAnimation { target: tile; property: "opacity"; to: 1; duration: Looks.transition.duration.normal; easing.type: Easing.OutQuad }
-                NumberAnimation { target: tile; property: "scale"; to: 1; duration: Looks.transition.duration.medium; easing.type: Easing.BezierSpline; easing.bezierCurve: Looks.transition.easing.bezierCurve.arrive }
-            }
-        }
-
-        contentItem: ColumnLayout {
-            anchors.centerIn: parent
-            spacing: Looks.dp(6)
-            // a theme that ships an icon only at 16 px would draw it at 16: the box is fixed
-            Image {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: Looks.dp(36)
-                Layout.preferredHeight: Looks.dp(36)
-                fillMode: Image.PreserveAspectFit
-                source: AppSearch.getIconSource(tile.appId, "application-x-executable")
-                sourceSize: Qt.size(Looks.dp(36), Looks.dp(36))
-                smooth: true
-                mipmap: true
-                scale: tile.down ? 0.92 : tile.hovered ? 1.06 : 1
-                Behavior on scale {
-                    animation: NumberAnimation { duration: Looks.transition.enabled ? Looks.transition.duration.fast : 0; easing.type: Easing.BezierSpline; easing.bezierCurve: Looks.transition.easing.bezierCurve.arrive }
-                }
-            }
-            // one line, as Windows 11 does: a second line ran into the row below
-            WText {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: Looks.dp(82)
-                text: tile.de?.name ?? tile.appId
-                font.pixelSize: Looks.font.pixelSize.small
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
-            }
-        }
-        WToolTip { text: tile.de?.name ?? tile.appId }
-    }
-
-    component OpenCard: WBorderlessButton {
-        id: card
-        required property var app
-        property int animIndex: 0
-        readonly property string appId: card.app?.appId ?? ""
-        readonly property var de: DesktopEntries.heuristicLookup(card.appId)
-        implicitHeight: Looks.dp(56)
-        radius: Looks.radius.large
-        leftPadding: Looks.dp(10)
-        rightPadding: Looks.dp(14)
-        colBackground: Qt.alpha(Looks.colors.fg, Looks.dark ? 0.04 : 0.03)
-        onClicked: root.focusApp(card.app)
-
-        // the cards slide in after the tiles
-        opacity: 0
-        transform: Translate { id: cardShift; y: Looks.dp(8) }
-        Component.onCompleted: {
-            if (Looks.transition.enabled) {
-                cardEntry.start()
-            } else {
-                opacity = 1
-                cardShift.y = 0
-            }
-        }
-        SequentialAnimation {
-            id: cardEntry
-            PauseAnimation { duration: 160 + Looks.transition.staggerDelay(card.animIndex, 40) }
-            ParallelAnimation {
-                NumberAnimation { target: card; property: "opacity"; to: 1; duration: Looks.transition.duration.normal; easing.type: Easing.OutQuad }
-                NumberAnimation { target: cardShift; property: "y"; to: 0; duration: Looks.transition.duration.medium; easing.type: Easing.BezierSpline; easing.bezierCurve: Looks.transition.easing.bezierCurve.arrive }
-            }
-        }
-
-        contentItem: RowLayout {
-            spacing: Looks.dp(12)
-            Rectangle {
-                Layout.preferredWidth: Looks.dp(36)
-                Layout.preferredHeight: Looks.dp(36)
-                radius: Looks.radius.medium
-                color: Qt.alpha(Looks.colors.fg, Looks.dark ? 0.06 : 0.05)
-                Image {
-                    anchors.centerIn: parent
-                    width: Looks.dp(24)
-                    height: Looks.dp(24)
-                    fillMode: Image.PreserveAspectFit
-                    source: AppSearch.getIconSource(card.appId, "application-x-executable")
-                    sourceSize: Qt.size(Looks.dp(24), Looks.dp(24))
-                    smooth: true
-                    mipmap: true
-                }
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 0
-                WText {
-                    Layout.fillWidth: true
-                    text: card.de?.name ?? card.appId
-                    font.pixelSize: Looks.font.pixelSize.normal
-                    elide: Text.ElideRight
-                }
-                WText {
-                    Layout.fillWidth: true
-                    visible: text.length > 0
-                    // the first line that says more than the name: pavucontrol's generic name is its name
-                    text: [card.de?.genericName, card.de?.comment].find(s => !!s && s !== card.de?.name) ?? ""
-                    color: Looks.colors.subfg
-                    font.pixelSize: Looks.font.pixelSize.small
-                    elide: Text.ElideRight
-                }
-            }
-            // it runs: the dot the taskbar draws under it
-            Rectangle {
-                Layout.preferredWidth: Looks.dp(6)
-                Layout.preferredHeight: Looks.dp(6)
-                radius: width / 2
-                color: Looks.colors.accent
-            }
-        }
-        WToolTip { text: card.de?.name ?? card.appId }
-    }
-
-    component StartFooter: FooterRectangle {
-        implicitHeight: Looks.dp(60)
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: Looks.dp(28)
-            anchors.rightMargin: Looks.dp(28)
-            spacing: Looks.dp(4)
-
-            UserButton {}
-            Item { Layout.fillWidth: true }
-            FooterButton {
-                iconName: "folder"
-                tip: Translation.tr("Files")
-                onClicked: { Qt.openUrlExternally(Directories.home); root.close() }
-            }
-            FooterButton {
-                iconName: "settings"
-                tip: Translation.tr("Settings")
-                onClicked: { GlobalStates.toggleSettings(); root.close() }
-            }
-            PowerButton {}
-        }
-    }
-
-    component FooterButton: WBorderlessButton {
-        id: footerButton
-        property string iconName
-        property string tip
-        implicitWidth: Looks.dp(40)
-        implicitHeight: Looks.dp(40)
-        contentItem: Item {
-            FluentIcon {
-                anchors.centerIn: parent
-                icon: footerButton.iconName
-                implicitSize: Looks.dp(18)
-            }
-        }
-        WToolTip { text: footerButton.tip }
-    }
-
-    component UserButton: WBorderlessButton {
-        id: userButton
-        implicitWidth: userButtonRow.implicitWidth + Looks.dp(20)
-        implicitHeight: Looks.dp(42)
-        radius: height / 2
-
-        contentItem: Item {
-            RowLayout {
-                id: userButtonRow
-                anchors.centerIn: parent
-                spacing: Looks.dp(10)
-                WUserAvatar { sourceSize: Qt.size(Looks.dp(30), Looks.dp(30)) }
-                WText {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: SystemInfo.displayName || SystemInfo.username
-                }
-            }
-        }
-
-        onPressed: { if (userMenu.visible) userMenu.close(); else if (Date.now() - userMenu.closedAt > 250) userMenu.open() }
-        WToolTip { text: SystemInfo.displayName || SystemInfo.username }
-
-        Popup {
-            id: userMenu
-            property double closedAt: 0
-            onClosed: userMenu.closedAt = Date.now()
-            x: -Looks.dp(4)
-            y: -userMenu.implicitHeight - Looks.dp(6)
-            background: null
-
-            WToolTipContent {
-                id: popupContent
-                horizontalPadding: 10
-                verticalPadding: 7
-                radius: Looks.radius.large
-                realContentItem: Item {
-                    implicitWidth: userMenuContentLayout.implicitWidth
-                    implicitHeight: userMenuContentLayout.implicitHeight
-
-                    ColumnLayout {
-                        id: userMenuContentLayout
-                        anchors {
-                            fill: parent
-                            leftMargin: popupContent.horizontalPadding
-                            rightMargin: popupContent.horizontalPadding
-                            topMargin: popupContent.verticalPadding
-                            bottomMargin: popupContent.verticalPadding
-                        }
-                        spacing: 5
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Layout.leftMargin: 6
-                            FluentIcon {
-                                Layout.alignment: Qt.AlignVCenter
-                                implicitSize: 22
-                                icon: "corporation"
-                                monochrome: false
-                            }
-                            WText {
-                                Layout.alignment: Qt.AlignVCenter
-                                // `hostname` is "" until /etc/hostname resolves, and `??` does not catch "":
-                                // the label would render blank on the first frame
-                                text: SystemInfo.hostname || "Computer"
-                                font.pixelSize: Looks.font.pixelSize.large
-                                font.weight: Looks.font.weight.strong
-                            }
-                            Item { Layout.fillWidth: true }
-                            WBorderlessButton {
-                                Layout.alignment: Qt.AlignVCenter
-                                implicitHeight: 36
-                                implicitWidth: signOutText.implicitWidth + 20
-                                contentItem: WText {
-                                    id: signOutText
-                                    text: Translation.tr("Sign out")
-                                    font.pixelSize: Looks.font.pixelSize.large
-                                }
-                                onClicked: Session.logout()
-                            }
-                        }
-
-                        Item { implicitWidth: 334 }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Layout.bottomMargin: 7
-                            Layout.leftMargin: 6
-                            spacing: 12
-                            WUserAvatar { sourceSize: Qt.size(58, 58) }
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignVCenter
-                                spacing: 2
-                                WText {
-                                    text: SystemInfo.displayName || SystemInfo.username
-                                    font.pixelSize: Looks.font.pixelSize.larger
-                                    font.weight: Looks.font.weight.strong
-                                }
-                                WText {
-                                    color: Looks.colors.fg1
-                                    text: Translation.tr("Local account")
-                                }
-                                WText {
-                                    color: Looks.colors.accent
-                                    text: Translation.tr("Manage my account")
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            AppLauncher.launch("manageUser")
-                                            root.close()
-                                            userMenu.close()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    component PowerButton: WBorderlessButton {
-        id: powerButton
-        implicitWidth: Looks.dp(40)
-        implicitHeight: Looks.dp(40)
-
-        contentItem: Item {
-            FluentIcon {
-                anchors.centerIn: parent
-                icon: "power"
-                implicitSize: Looks.dp(18)
-            }
-        }
-
-        WToolTip { text: Translation.tr("Power") }
-        onPressed: { if (powerMenu.visible) powerMenu.close(); else if (Date.now() - powerMenu.closedAt > 250) powerMenu.open() }
-
-        WMenu {
-            id: powerMenu
-            property double closedAt: 0
-            onClosed: powerMenu.closedAt = Date.now()
-            x: -powerMenu.implicitWidth / 2 + powerButton.implicitWidth / 2
-            y: -powerMenu.implicitHeight - 4
-            Action { icon.name: "lock-closed"; text: Translation.tr("Lock"); onTriggered: Session.lock() }
-            Action { icon.name: "weather-moon"; text: Translation.tr("Sleep"); onTriggered: Session.suspend() }
-            Action { icon.name: "power"; text: Translation.tr("Shut down"); onTriggered: Session.poweroff() }
-            Action { icon.name: "arrow-counterclockwise"; text: Translation.tr("Restart"); onTriggered: Session.reboot() }
-        }
+    LContextMenu {
+        id: appMenu
+        property string appId: ""
+        namespace: "waffle-start-app-menu"
+        rows: [
+            { label: Translation.tr("Open"), icon: "open", run: () => root.launch(appMenu.appId) },
+            { label: Translation.tr("Move to front"), icon: "arrow-up", run: () => Config.setNestedValue("apps.pinned", [appMenu.appId].concat(root.pinnedApps.filter(id => id !== appMenu.appId))) },
+            { label: Translation.tr("Unpin"), icon: "pin-off", run: () => Config.setNestedValue("apps.pinned", root.pinnedApps.filter(id => id !== appMenu.appId)) }
+        ]
     }
 }

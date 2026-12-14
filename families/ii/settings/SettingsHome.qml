@@ -10,11 +10,12 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
+import qs.modules.common.glyph
 import qs.modules.ii.kit
 
 // The head of Settings' first page (Home): what people change most, each one look away. The wallpaper as it is now, the
-// mode, the colour it makes and the style that wears it, side by side as one segmented card; then the four switches
-// of every day. Everything else is a tab below or a page in the list.
+// mode and the colour it makes, side by side as one segmented card; the styles that wear them, drawn; then the four
+// switches of every day. Everything else is a tab below or a page in the list.
 ColumnLayout {
     id: root
     Layout.fillWidth: true
@@ -23,17 +24,15 @@ ColumnLayout {
     readonly property int outer: Math.round(28 * Appearance.rounding.scale)
     readonly property int inner: SettingsMaterialPreset.tileInnerRadius
     readonly property bool wide: root.width >= 640
-    // Same names and lines as the Themes page's style cards (GlobalStylePicker).
-    readonly property var styles: StyleChoices.styles
 
     // pictures from the web, for people whose policy asks for them (policies.weeb)
     Process {
         id: webWall
-        property string script: ""
-        command: ["bash", "-c", FileUtils.trimFileProtocol(webWall.script)]
+        property string provider: ""
+        command: [Directories.inir, "wallpaper", "random", webWall.provider]
     }
 
-    // ── Wallpaper | mode, colour, style ──
+    // ── Wallpaper | mode, colour ──
     GridLayout {
         Layout.fillWidth: true
         columns: root.wide ? 2 : 1
@@ -77,6 +76,10 @@ ColumnLayout {
                 layer.effect: OpacityMask {
                     maskSource: wallMask
                 }
+            }
+            GlyphField {
+                anchors.fill: parent
+                source: wallImage
             }
             // the buttons sit on the picture: a soft fade under them keeps them readable on any wallpaper
             Rectangle {
@@ -180,7 +183,7 @@ ColumnLayout {
                 PictureAction {
                     symbol: "folder_open"
                     tip: Translation.tr("Pick an image file")
-                    onClicked: Quickshell.execDetached([Directories.wallpaperSwitchScriptPath])
+                    onClicked: Quickshell.execDetached(Directories.wallpaperSwitchCommand)
                 }
                 PictureAction {
                     visible: (Config.options?.policies?.weeb ?? 0) === 1 && wallTile.width > 520
@@ -189,7 +192,7 @@ ColumnLayout {
                     label: webWall.running ? Translation.tr("...") : Translation.tr("Konachan")
                     tip: Translation.tr("Random SFW Anime wallpaper from Konachan\nImage is saved to ~/Pictures/Wallpapers").replace("~/Pictures/Wallpapers", Directories.shortHomePath(Directories.wallpapersPath))
                     onClicked: {
-                        webWall.script = `${Directories.scriptsPath}/colors/random/random_konachan_wall.sh`
+                        webWall.provider = "konachan"
                         webWall.running = true
                     }
                 }
@@ -200,7 +203,7 @@ ColumnLayout {
                     label: webWall.running ? Translation.tr("...") : Translation.tr("osu!")
                     tip: Translation.tr("Random osu! seasonal background\nImage is saved to ~/Pictures/Wallpapers").replace("~/Pictures/Wallpapers", Directories.shortHomePath(Directories.wallpapersPath))
                     onClicked: {
-                        webWall.script = `${Directories.scriptsPath}/colors/random/random_osu_wall.sh`
+                        webWall.provider = "osu"
                         webWall.running = true
                     }
                 }
@@ -235,7 +238,7 @@ ColumnLayout {
                 }
             }
 
-            // the three read as one column: a name, then its choices under it, left aligned, never wrapped beside it
+            // both read as one column: a name, then its choices under it, left aligned, never wrapped beside it
             HeroTile {
                 first: true
                 StyledText {
@@ -257,6 +260,7 @@ ColumnLayout {
             }
 
             HeroTile {
+                last: true
                 StyledText {
                     Layout.fillWidth: true
                     text: Translation.tr("Color")
@@ -301,31 +305,25 @@ ColumnLayout {
                     options: StyleChoices.schemes
                 }
             }
+        }
+    }
 
-            HeroTile {
-                last: true
-                StyledText {
-                    Layout.fillWidth: true
-                    text: Translation.tr("Style")
-                    font.pixelSize: SettingsMaterialPreset.labelSize
-                    color: SettingsMaterialPreset.labelColor
-                }
-                // A style's name alone says nothing ("Regalia"?): the chosen one says what it is, as Color does.
-                StyledText {
-                    Layout.fillWidth: true
-                    Layout.topMargin: -8
-                    text: root.styles.find(style => style.value === (Config.options?.material?.style?.globalStyle ?? "material"))?.line ?? ""
-                    font.pixelSize: SettingsMaterialPreset.supportingSize
-                    color: SettingsMaterialPreset.supportingColor
-                }
-                ConfigSelectionArray {
-                    Layout.fillWidth: true
-                    enableSettingsSearch: false
-                    currentValue: Config.options?.material?.style?.globalStyle ?? "material"
-                    onSelected: value => ThemeService.setGlobalStyle(value)
-                    options: root.styles.map(style => ({ displayName: style.name, value: style.value }))
-                }
-            }
+    // ── Style ── the looks themselves: "Regalia" or "ZZZ" in a list of names said nothing
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 8
+
+        StyledText {
+            Layout.leftMargin: SettingsMaterialPreset.tilePaddingX
+            text: Translation.tr("Style")
+            font.pixelSize: SettingsMaterialPreset.subheaderSize
+            font.weight: Font.Medium
+            color: SettingsMaterialPreset.subheaderColor
+        }
+        GlobalStylePicker {
+            compact: true
+            currentValue: Config.options?.material?.style?.globalStyle ?? "material"
+            onSelected: value => ThemeService.setGlobalStyle(value)
         }
     }
 

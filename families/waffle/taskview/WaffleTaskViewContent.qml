@@ -1,12 +1,12 @@
+// SPDX-FileCopyrightText: 2026 Brando Giuffrida
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Window placement adapted from upstream shell/qml/TaskView.qml (c010b92).
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 import Quickshell
 import qs
 import qs.services
 import qs.modules.common
-import qs.modules.common.functions
 import qs.modules.waffle.looks
 import qs.modules.waffle.state
 
@@ -14,31 +14,30 @@ Item {
     id: root
     signal closed
 
-    readonly property var workspaces: NiriService.currentOutputWorkspaces ?? []
+    required property var outputScreen
+    readonly property string outputName: outputScreen?.name ?? ""
+    readonly property bool isJay: CompositorService.isJay
+    readonly property var workspaces: isJay
+        ? CompositorService.jayWorkspacesOnOutput(outputName)
+        : NiriService.allWorkspaces.filter(w => w.output === outputName)
+    onWorkspacesChanged: refreshTimer.restart()
     readonly property int currentWorkspaceIdx: {
         const ws = workspaces.find(w => w.is_active || w.is_focused)
         return ws ? ws.idx : 1
     }
 
-    // Screen dimensions
-    readonly property real screenWidth: {
-        const info = NiriService.outputs?.[NiriService.currentOutput]
-        return info?.logical?.width ?? 1920
-    }
-    readonly property real screenHeight: {
-        const info = NiriService.outputs?.[NiriService.currentOutput]
-        return info?.logical?.height ?? 1080
-    }
-    
+    readonly property real screenWidth: outputScreen?.width ?? 1920
+    readonly property real screenHeight: outputScreen?.height ?? 1080
+
     // Thumbnail sizing
-    readonly property real workspaceSpacing: 48
-    readonly property real thumbnailWidth: Math.round(Math.min(screenWidth * 0.38, 600))
-    readonly property real thumbnailHeight: Math.round(thumbnailWidth * (screenHeight / screenWidth))
-    readonly property real labelHeight: 28
-    readonly property real labelSpacing: 10
-    readonly property real hintsSpacing: 55  // Space between workspace and hints
-    readonly property real dotsHeight: 18
-    readonly property real hintsHeight: 18
+    readonly property real workspaceSpacing: isCenteredMode ? Lattice.space5 : Lattice.space9
+    readonly property real thumbnailWidth: isCenteredMode ? Math.min(Lattice.s(208), Math.round(screenWidth * 0.3)) : Math.round(Math.min(screenWidth * 0.38, 600))
+    readonly property real thumbnailHeight: Math.round(thumbnailWidth * Math.min(isCenteredMode ? 0.75 : 2, screenHeight / screenWidth))
+    readonly property real labelHeight: Lattice.controlHeight
+    readonly property real labelSpacing: isCenteredMode ? Lattice.space3 : Lattice.space4
+    readonly property real hintsSpacing: Lattice.space9
+    readonly property real dotsHeight: Lattice.space5
+    readonly property real hintsHeight: Lattice.rowHeight
     readonly property real totalHeight: thumbnailHeight + labelHeight + labelSpacing + hintsSpacing + hintsHeight + dotsHeight
     
     // View mode: "carousel" or "centered"
@@ -52,7 +51,7 @@ Item {
         const query = searchQuery.toLowerCase()
         return cachedWindowItems.filter(w => {
             const title = (w.window.title ?? "").toLowerCase()
-            const appId = (AppSearch.resolveWindowIdentity(w.window) ?? "").toLowerCase()
+            const appId = AppSearch.resolveWindowIdentity(w.window).toLowerCase()
             return title.includes(query) || appId.includes(query)
         })
     }
@@ -114,30 +113,32 @@ Item {
     }
 
     width: screenWidth
-    height: totalHeight
+    height: isCenteredMode ? Math.min(parent?.height ?? screenHeight, screenHeight) : totalHeight
 
     function switchToWorkspace(idx: int): void {
-        NiriService.switchToWorkspace(idx)
+        const selected = cachedWorkspaces.find(w => w.idx === idx)
+        const ws = workspaces.find(w => w.id === selected?.id)
+        if (!ws) return
+        if (isJay) {
+            if (!CompositorService.activateJayWorkspaceOnOutput(outputName, ws.id)) return
+        } else if (!NiriService.switchToWorkspaceById(ws.id)) return
         WaffleState.taskViewOpen = false
     }
 
     function moveWindowToWorkspace(windowId: int, targetIdx: int): void {
-        Quickshell.execDetached(["niri", "msg", "action", "move-window-to-workspace",
-            "--window-id", windowId.toString(),
-            "--focus", "false",
-            targetIdx.toString()])
+        if (isJay) return
+        const selected = cachedWorkspaces.find(w => w.idx === targetIdx)
+        const ws = workspaces.find(w => w.id === selected?.id)
+        if (ws) NiriService.moveWindowToWorkspaceById(windowId, ws.id, false)
     }
-    
+
     function moveWindowToNewWorkspace(windowId: int): void {
-        // Move window to a new workspace at the end
-        const lastWs = cachedWorkspaces[cachedWorkspaces.length - 1]
-        const newWsIdx = lastWs ? lastWs.idx + 1 : 1
-        Quickshell.execDetached(["niri", "msg", "action", "move-window-to-workspace",
-            "--window-id", windowId.toString(),
-            "--focus", "false",
-            newWsIdx.toString()])
+        if (isJay) return
+        const lastWs = workspaces[workspaces.length - 1]
+        if (lastWs && !NiriService.windows.some(w => w.workspace_id === lastWs.id))
+            NiriService.moveWindowToWorkspaceById(windowId, lastWs.id, false)
     }
-    
+
     function renameWorkspace(wsIdx: int, newName: string): void {
         const names = Array.from(Config.options?.waffles?.taskView?.names ?? []).filter(entry => entry?.workspace !== wsIdx)
         names.push({ workspace: wsIdx, name: newName })
@@ -156,22 +157,16 @@ Item {
         ) ?? cachedWorkspaces.find(ws => ws.idx !== wsIdx)
         
         if (otherWs) {
-            NiriService.switchToWorkspace(otherWs.idx)
+            NiriService.switchToWorkspaceById(otherWs.id)
             refreshTimer.interval = 300
             refreshTimer.start()
         }
     }
     
-    function executeNiriAction(action: string, windowId: int): void {
-        Quickshell.execDetached(["niri", "msg", "action", "focus-window", "--id", windowId.toString()])
-        Qt.callLater(() => {
-            Quickshell.execDetached(["niri", "msg", "action", action])
-            refreshTimer.start()
-        })
-    }
-    
     function refreshCache(): void {
-        cachedWorkspaces = workspaces.map(ws => ({
+        if (isDragging) return
+        const previous = cachedWorkspaces[selectedSlot]?.id
+        const nextWorkspaces = workspaces.map(ws => ({
             id: ws.id,
             idx: ws.idx,
             name: ws.name,
@@ -180,12 +175,23 @@ Item {
             output: ws.output
         }))
         
+        if (JSON.stringify(nextWorkspaces) !== JSON.stringify(cachedWorkspaces)) {
+            cachedWorkspaces = nextWorkspaces
+            const slot = cachedWorkspaces.findIndex(w => w.id === previous)
+            selectedSlot = slot >= 0 ? slot : Math.max(0, cachedWorkspaces.findIndex(w => w.is_active || w.is_focused))
+        }
         const wsList = cachedWorkspaces
         const result = []
         
         for (let wsIdx = 0; wsIdx < wsList.length; wsIdx++) {
             const ws = wsList[wsIdx]
-            let wins = (NiriService.windows ?? []).filter(w => w.workspace_id === ws.id)
+            let wins = isJay
+                ? (CompositorService.jayWorkspaceWindows(outputName, ws.id) ?? []).map(w => ({
+                    id: w.id, app_id: w.app_id, title: w.title, workspace_id: ws.id,
+                    is_focused: CompositorService.jayActiveWindow?.id === w.id,
+                    layout: { pos_in_scrolling_layout: [w.x], tile_size: [Math.max(1, w.width), Math.max(1, w.height)] }
+                }))
+                : (NiriService.windows ?? []).filter(w => w.workspace_id === ws.id)
             
             // Sort windows by their X position in scrolling layout (column order)
             wins = wins.sort((a, b) => {
@@ -217,7 +223,7 @@ Item {
                     id: win.id,
                     window: {
                         id: win.id,
-                        app_id: AppSearch.resolveWindowIdentity(win),
+                        app_id: isJay ? win.app_id : AppSearch.resolveWindowIdentity(win),
                         title: win.title,
                         workspace_id: win.workspace_id,
                         is_focused: win.is_focused
@@ -236,10 +242,10 @@ Item {
                 cumulativeX += tileWidth
             }
         }
-        cachedWindowItems = result
-        
-        // Capture previews for TaskView (only stale/missing ones)
-        Qt.callLater(() => WindowPreviewService.captureForTaskView())
+        if (JSON.stringify(result) !== JSON.stringify(cachedWindowItems)) {
+            cachedWindowItems = result
+            if (!isJay) Qt.callLater(() => WindowPreviewService.captureForTaskView())
+        }
     }
     
     Connections {
@@ -253,24 +259,25 @@ Item {
     
     Connections {
         target: NiriService
-        function onWindowsChanged(): void {
-            // Only refresh if window count changed (window closed/opened), not on focus change
-            if (WaffleState.taskViewOpen) {
-                const currentCount = (NiriService.windows ?? []).length
-                const cachedCount = root.cachedWindowItems.length
-                if (currentCount !== cachedCount) {
-                    root.refreshCache()
-                }
-            }
-        }
+        enabled: !root.isJay
+        function onWindowsChanged(): void { refreshTimer.restart() }
     }
-    
+    Connections {
+        target: CompositorService
+        enabled: root.isJay
+        function onJayWindowsChanged(): void { refreshTimer.restart() }
+        function onJayTreeReadyChanged(): void { refreshTimer.restart() }
+        function onJayActiveWindowChanged(): void { refreshTimer.restart() }
+    }
+
     Component.onCompleted: {
-        if (WaffleState.taskViewOpen) {
-            refreshCache()
-        }
+        if (isJay) CompositorService.setJayGeometryConsumer("waffle-taskview", true)
+        refreshCache()
     }
-    
+    Component.onDestruction: {
+        if (isJay) CompositorService.setJayGeometryConsumer("waffle-taskview", false)
+    }
+
     Timer {
         id: refreshTimer
         interval: 150
@@ -323,16 +330,16 @@ Item {
     
     Behavior on opacity { 
         NumberAnimation { 
-            duration: Looks.transition.enabled ? Looks.transition.duration.medium : 0
+            duration: Lattice.calm
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: Looks.transition.easing.bezierCurve.decelerate
+            easing.bezierCurve: Lattice.decelerate
         } 
     }
     Behavior on scale { 
         NumberAnimation { 
-            duration: Looks.transition.enabled ? Looks.transition.duration.panel : 0
+            duration: Lattice.slow
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: Looks.transition.easing.bezierCurve.spring
+            easing.bezierCurve: Lattice.decelerate
         } 
     }
 
@@ -379,16 +386,16 @@ Item {
             const idx = Math.max(0, Math.min(focusedWindowIndex, filteredWindowItems.length - 1))
             const win = filteredWindowItems[idx]
             if (win) {
-                NiriService.focusWindow(win.window.id)
-                WaffleState.taskViewOpen = false
+                if (CompositorService.taskViewWindowAction(win.window.id, false))
+                    WaffleState.taskViewOpen = false
+                else switchToWorkspace(win.workspaceIdx)
                 return
             }
         }
         
         // Normal mode - focus window or switch workspace
         const focusedWin = getFocusedWindow()
-        if (focusedWin) {
-            NiriService.focusWindow(focusedWin.window.id)
+        if (focusedWin && CompositorService.taskViewWindowAction(focusedWin.window.id, false)) {
             WaffleState.taskViewOpen = false
         } else {
             const ws = cachedWorkspaces[selectedSlot]
@@ -412,11 +419,17 @@ Item {
             return
         }
         
+        if (event.key === Qt.Key_F2) {
+            desks.itemAt(selectedSlot)?.rename()
+            event.accepted = true
+            return
+        }
+
         // Delete to close focused window
         if (event.key === Qt.Key_Delete && !event.modifiers) {
             const focusedWin = getFocusedWindow()
             if (focusedWin) {
-                NiriService.closeWindow(focusedWin.window.id)
+                if (!CompositorService.taskViewWindowAction(focusedWin.window.id, true)) return
                 refreshTimer.start()
                 event.accepted = true
                 return
@@ -430,6 +443,15 @@ Item {
         }
     }
 
+    Rectangle {
+        id: strip
+        visible: root.isCenteredMode
+        width: parent.width
+        height: Math.max(Lattice.s(196), root.thumbnailHeight + root.labelHeight + Lattice.space8)
+        anchors.bottom: parent.bottom
+        color: Lattice.footer
+    }
+
     Item {
         id: carouselContainer
         anchors.fill: parent
@@ -439,14 +461,17 @@ Item {
             id: contentContainer
             width: workspaceRow.width
             height: workspaceRow.height
-            y: 0
-            x: Math.round((root.screenWidth / 2) - (root.selectedSlot * (root.thumbnailWidth + root.workspaceSpacing)) - (root.thumbnailWidth / 2))
+            y: root.isCenteredMode ? strip.y + Math.round((strip.height - height) / 2) : 0
+            readonly property real centered: Math.round((root.screenWidth - root.thumbnailWidth) / 2
+                - root.selectedSlot * (root.thumbnailWidth + root.workspaceSpacing))
+            x: !root.isCenteredMode ? centered : width <= root.width ? Math.round((root.width - width) / 2)
+                : Math.max(root.width - width - Lattice.space5, Math.min(Lattice.space5, centered))
             
             Behavior on x {
                 NumberAnimation { 
-                    duration: Looks.transition.enabled ? Looks.transition.duration.panel : 0
+                    duration: Lattice.slow
                     easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Looks.transition.easing.bezierCurve.decelerate
+                    easing.bezierCurve: Lattice.decelerate
                 }
             }
 
@@ -455,6 +480,7 @@ Item {
                 spacing: root.workspaceSpacing
 
                 Repeater {
+                    id: desks
                     model: root.cachedWorkspaces
 
                     WorkspaceThumbnail {
@@ -465,24 +491,32 @@ Item {
                         workspaceIndex: index
                         thumbnailWidth: root.thumbnailWidth
                         thumbnailHeight: root.thumbnailHeight
+                        labelHeight: root.labelHeight
+                        labelSpacing: root.labelSpacing
                         isActive: modelData.is_active || modelData.is_focused
                         isSelected: index === root.selectedSlot
                         isDragTarget: root.dragTargetWorkspace === modelData.idx
                         isLastEmpty: {
+                            if (root.isJay) return false
                             const isLast = index === root.cachedWorkspaces.length - 1
                             if (!isLast) return false
                             return !root.cachedWindowItems.some(w => w.workspaceSlot === index)
                         }
-                        isEmpty: !root.cachedWindowItems.some(w => w.workspaceSlot === index)
+                        isEmpty: !root.isJay && !root.cachedWindowItems.some(w => w.workspaceSlot === index)
                         
                         // Centered mode properties
                         viewMode: root.viewMode
-                        distanceFromSelected: Math.abs(index - root.selectedSlot)
-                        relativePosition: index - root.selectedSlot
+                        windowCount: root.previewCounts[index] ?? 0
 
                         onClicked: {
-                            if (index !== root.selectedSlot) {
-                                root.selectedSlot = index
+                            if (root.isCenteredMode) root.switchToWorkspace(modelData.idx)
+                            else root.selectedSlot = index
+                        }
+                        HoverHandler {
+                            enabled: root.isCenteredMode && !root.isDragging && !root.searchQuery.length
+                            onHoveredChanged: if (hovered) {
+                                root.selectedSlot = parent.workspaceIndex
+                                root.focusedWindowIndex = -1
                             }
                         }
                         onDragEntered: root.dragTargetWorkspace = modelData.idx
@@ -490,6 +524,7 @@ Item {
                             root.renameWorkspace(wsIdx, newName)
                         }
                         onCloseRequested: root.closeEmptyWorkspace(modelData.idx)
+                        onNamingLeft: root.forceActiveFocus()
                     }
                 }
             }
@@ -497,7 +532,7 @@ Item {
             // New workspace drop zone (appears at right edge when dragging)
             Item {
                 id: newWorkspaceZone
-                visible: root.isDragging
+                visible: root.isDragging && !root.isCenteredMode
                 anchors.left: workspaceRow.right
                 anchors.leftMargin: root.workspaceSpacing / 2
                 anchors.top: workspaceRow.top
@@ -508,64 +543,40 @@ Item {
                 
                 Behavior on opacity { 
                     NumberAnimation { 
-                        duration: Looks.transition.enabled ? Looks.transition.duration.normal : 0
+                        duration: Lattice.brisk
                         easing.type: Easing.OutQuad
                     } 
                 }
                 
+                LSurface {
+                    anchors.fill: parent
+                    level: "sheet"
+                    elevation: 0
+                    radius: Lattice.radiusPanel
+                }
                 Rectangle {
                     anchors.fill: parent
-                    radius: Looks.radius.large
-                    color: newWsDropArea.containsDrag ? 
-                        ColorUtils.transparentize(Looks.colors.accent, 0.7) : 
-                        ColorUtils.transparentize(Looks.colors.bg1Base, 0.5)
-                    border.width: 2
-                    border.color: newWsDropArea.containsDrag ? Looks.colors.accent : Looks.colors.bg2Border
-                    
-                    Behavior on color { 
-                        ColorAnimation { 
-                            duration: Looks.transition.enabled ? Looks.transition.duration.normal : 0
-                            easing.type: Easing.OutQuad
-                        } 
+                    anchors.margins: 1
+                    radius: Lattice.radiusPanel - 1
+                    color: newWsDropArea.containsDrag ? Lattice.accentQuietHover : "transparent"
+                    Behavior on color { ColorAnimation { duration: Lattice.quick } }
+                }
+                Column {
+                    anchors.centerIn: parent
+                    spacing: Lattice.space3
+                    LIcon {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        name: "add"
+                        size: Lattice.s(24)
+                        color: newWsDropArea.containsDrag ? Lattice.accentText : Lattice.textSecondary
                     }
-                    Behavior on border.color { 
-                        ColorAnimation { 
-                            duration: Looks.transition.enabled ? Looks.transition.duration.normal : 0
-                            easing.type: Easing.OutQuad
-                        } 
-                    }
-                    
-                    Column {
-                        anchors.centerIn: parent
-                        spacing: 8
-                        
-                        Rectangle {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: 40
-                            height: 40
-                            radius: Looks.radius.medium
-                            color: newWsDropArea.containsDrag ? 
-                                ColorUtils.transparentize(Looks.colors.accent, 0.5) : 
-                                ColorUtils.transparentize(Looks.colors.fg, 0.85)
-                            
-                            WText {
-                                anchors.centerIn: parent
-                                text: "+"
-                                font.pixelSize: 24
-                                font.weight: Font.Light
-                                color: newWsDropArea.containsDrag ? Looks.colors.accent : Looks.colors.fg
-                            }
-                        }
-                        
-                        WText {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: Translation.tr("New desktop")
-                            font.pixelSize: Looks.font.pixelSize.small
-                            color: newWsDropArea.containsDrag ? Looks.colors.accent : Looks.colors.subfg
-                        }
+                    LText {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: Translation.tr("New desktop")
+                        color: newWsDropArea.containsDrag ? Lattice.accentText : Lattice.textSecondary
                     }
                 }
-                
+
                 DropArea {
                     id: newWsDropArea
                     anchors.fill: parent
@@ -578,18 +589,65 @@ Item {
 
             Item {
                 id: windowSpace
-                anchors.left: workspaceRow.left
-                anchors.top: workspaceRow.top
-                anchors.topMargin: root.labelHeight + root.labelSpacing
-                width: workspaceRow.width
-                height: root.thumbnailHeight
+                x: root.isCenteredMode ? Lattice.s(48) - contentContainer.x : 0
+                y: root.isCenteredMode ? Lattice.s(48) - contentContainer.y : root.labelHeight + root.labelSpacing
+                width: root.isCenteredMode ? root.width - Lattice.s(96) : workspaceRow.width
+                height: root.isCenteredMode ? strip.y - Lattice.s(72) : root.thumbnailHeight
                 z: 10
+                readonly property var items: root.searchQuery.length ? root.filteredWindowItems
+                    : root.isCenteredMode ? root.cachedWindowItems.filter(win => win.workspaceSlot === root.selectedSlot)
+                    : root.cachedWindowItems
+                readonly property int titleHeight: Lattice.s(36)
+                readonly property int gap: Lattice.space7
+                readonly property var placement: {
+                    if (!root.isCenteredMode) return []
+                    const items = windowSpace.items
+                    const aspect = items.map(w => Math.max(0.5, Math.min(2.6, w.tileWidth / Math.max(1, w.tileHeight))))
+                    const maxHeight = Lattice.s(340)
+                    for (let rows = 1; rows <= Math.max(1, items.length); ++rows) {
+                        const room = (height - gap * (rows - 1)) / rows - titleHeight
+                        let h = Math.max(1, Math.min(maxHeight, room))
+                        const lines = [[]]
+                        let w = 0
+                        for (let i = 0; i < items.length; ++i) {
+                            const iw = h * aspect[i]
+                            if (w > 0 && w + gap + iw > width) {
+                                lines.push([])
+                                w = 0
+                            }
+                            lines[lines.length - 1].push(i)
+                            w += (w > 0 ? gap : 0) + iw
+                        }
+                        if (lines.length <= rows || rows === items.length) {
+                            // A row too wide (a very wide window): it shrinks.
+                            let widest = 0
+                            for (const line of lines) {
+                                widest = Math.max(widest, line.reduce((s, i) => s + h * aspect[i], 0) + gap * (line.length - 1))
+                            }
+                            if (widest > width) h *= width / widest
+                            const totalHeight = lines.length * (h + titleHeight) + (lines.length - 1) * gap
+                            const out = []
+                            let y = (height - totalHeight) / 2
+                            for (const line of lines) {
+                                const lineWidth = line.reduce((s, i) => s + h * aspect[i], 0) + gap * (line.length - 1)
+                                let x = (width - lineWidth) / 2
+                                for (const i of line) {
+                                    out[i] = { x: x, y: y, width: h * aspect[i], height: h + titleHeight }
+                                    x += h * aspect[i] + gap
+                                }
+                                y += h + titleHeight + gap
+                            }
+                            return out
+                        }
+                    }
+                    return []
+                }
 
                 // Keyed by window: a refresh moves thumbnails instead of rebuilding them, so their live pictures keep
                 // their compositor sessions.
                 Repeater {
                     model: ScriptModel {
-                        values: root.searchQuery.length > 0 ? root.filteredWindowItems : root.cachedWindowItems
+                        values: windowSpace.items
                         objectProp: "id"
                     }
 
@@ -604,7 +662,7 @@ Item {
                         thumbnailWidth: root.thumbnailWidth
                         thumbnailHeight: root.thumbnailHeight
                         workspaceSpacing: root.workspaceSpacing
-                        isCurrentWorkspace: modelData.workspaceIdx === root.currentWorkspaceIdx
+                        placement: root.isCenteredMode ? windowSpace.placement[index] ?? null : null
                         screenWidth: root.screenWidth
                         
                         proportion: modelData.proportion ?? 1
@@ -633,6 +691,7 @@ Item {
                             root.draggingFromWorkspace = -1
                             root.dragTargetWorkspace = -1
                             root.draggingWindowId = -1
+                            refreshTimer.restart()
                         }
                         onDragEnded: function() {
                             const fromWs = root.draggingFromWorkspace
@@ -662,13 +721,8 @@ Item {
                             root.dragTargetWorkspace = -1
                             root.draggingWindowId = -1
                             
-                            if (movedToOther) {
-                                refreshTimer.interval = 150
-                                refreshTimer.start()
-                            }
-                        }
-                        onNiriAction: function(action, windowId) {
-                            root.executeNiriAction(action, windowId)
+                            refreshTimer.interval = 150
+                            refreshTimer.restart()
                         }
                         onFocusRequested: function(slot) {
                             root.selectedSlot = slot
@@ -679,206 +733,142 @@ Item {
         }
     }
     
-    // Search bar - Windows 11 style
-    Rectangle {
+    LSurface {
         id: searchBar
+        visible: !root.isCenteredMode || root.searchQuery.length > 0
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.topMargin: -Looks.dp(76)
-        width: Looks.dp(320)
-        height: Looks.dp(44)
-        radius: height / 2
-        color: Looks.colors.bg0Opaque
-        border.width: 1
-        border.color: searchBar.activeFocus || root.searchQuery.length > 0 ? Looks.colors.accent : Looks.colors.bg2Border
-        visible: true
-        
-        Behavior on border.color { 
-            ColorAnimation { 
-                duration: Looks.transition.enabled ? Looks.transition.duration.normal : 0
-                easing.type: Easing.OutQuad
-            } 
+        anchors.topMargin: root.isCenteredMode ? Lattice.space2 : -Lattice.s(72)
+        width: Lattice.s(360)
+        height: Lattice.rowHeight
+        level: "sheet"
+        elevation: 18
+        radius: Lattice.radiusCard
+
+        LIcon {
+            id: searchGlyph
+            x: Lattice.space4
+            anchors.verticalCenter: parent.verticalCenter
+            name: "search"
+            color: root.searchQuery.length > 0 ? Lattice.accentText : Lattice.textSecondary
         }
-        
-        Row {
-            anchors.fill: parent
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
-            spacing: 10
-            
-            FluentIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                icon: "search"
-                implicitSize: 18
-                color: root.searchQuery.length > 0 ? Looks.colors.accent : Looks.colors.subfg
-            }
-            
-            Item {
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 80
-                height: 24
-                
-                WText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: root.searchQuery.length === 0
-                    text: Translation.tr("Type to search")
-                    font.pixelSize: Looks.font.pixelSize.normal
-                    color: Looks.colors.subfg
-                }
-                
-                WText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: root.searchQuery.length > 0
-                    text: root.searchQuery
-                    font.pixelSize: Looks.font.pixelSize.normal
-                    color: Looks.colors.fg
-                }
-            }
-            
-            // Results count
-            WText {
-                id: resultsText
-                anchors.verticalCenter: parent.verticalCenter
-                visible: root.searchQuery.length > 0
-                text: root.filteredWindowItems.length.toString()
-                font.pixelSize: Looks.font.pixelSize.small
-                font.weight: Font.Medium
-                color: Looks.colors.subfg
-            }
+        LText {
+            anchors.left: searchGlyph.right
+            anchors.leftMargin: Lattice.space3
+            anchors.right: searchCount.visible ? searchCount.left : parent.right
+            anchors.rightMargin: Lattice.space4
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.searchQuery.length > 0 ? root.searchQuery : Translation.tr("Type to search")
+            color: root.searchQuery.length > 0 ? Lattice.text : Lattice.textTertiary
+            elide: Text.ElideLeft
+        }
+        LBadge {
+            id: searchCount
+            visible: root.searchQuery.length > 0
+            anchors.right: parent.right
+            anchors.rightMargin: Lattice.space4
+            anchors.verticalCenter: parent.verticalCenter
+            count: root.filteredWindowItems.length
+            tone: root.filteredWindowItems.length > 0 ? Lattice.accent : Lattice.critical
+        }
+        Rectangle {
+            visible: root.searchQuery.length > 0
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: Lattice.radiusCard; rightMargin: Lattice.radiusCard }
+            height: 2
+            radius: 1
+            color: Lattice.accent
         }
     }
-    
-    // Keyboard hints bar - minimal, only essential shortcuts
-    // Keyboard hints bar - more visible
-    // the hints sit on one soft pill
-    Rectangle {
-        anchors.fill: hintsBar
-        anchors.margins: -Looks.dp(8)
-        anchors.leftMargin: -Looks.dp(16)
-        anchors.rightMargin: -Looks.dp(16)
-        radius: height / 2
-        color: Qt.alpha(Looks.colors.bg0Opaque, 0.55)
+
+    LSurface {
+        id: hintsBar
+        visible: !root.isCenteredMode || (root.focusedWindowIndex >= 0 && !root.searchQuery.length)
+        anchors.bottom: root.isCenteredMode ? strip.top : dotsRow.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottomMargin: Lattice.space4
+        width: hints.width + 2 * Lattice.space5
+        height: root.hintsHeight
+        level: "sheet"
+        elevation: 0
+        radius: Lattice.radiusCard
+
+        Row {
+            id: hints
+            anchors.centerIn: parent
+            spacing: Lattice.space6
+            KeyHint { keyLabel: "←→"; actionLabel: Translation.tr("Desktops") }
+            KeyHint { keyLabel: "Tab"; actionLabel: Translation.tr("Windows") }
+            KeyHint { keyLabel: "Enter"; actionLabel: Translation.tr("Open") }
+            KeyHint { keyLabel: "Del"; actionLabel: Translation.tr("Close") }
+            KeyHint { visible: !root.isJay; keyLabel: "F2"; actionLabel: Translation.tr("Rename") }
+        }
+    }
+
+    component KeyHint: Row {
+        id: hint
+        property string keyLabel: ""
+        property string actionLabel: ""
+        spacing: Lattice.space3
+
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(height, keyText.implicitWidth + Lattice.space4)
+            height: Lattice.s(22)
+            radius: Lattice.radiusSmall
+            color: Lattice.fill
+            border.width: 1
+            border.color: Lattice.strokeControl
+            LText {
+                id: keyText
+                anchors.centerIn: parent
+                text: hint.keyLabel
+                kind: "caption"
+                strong: true
+            }
+        }
+        LText {
+            anchors.verticalCenter: parent.verticalCenter
+            text: hint.actionLabel
+            kind: "caption"
+            color: Lattice.textSecondary
+        }
     }
 
     Row {
-        id: hintsBar
-        anchors.bottom: dotsRow.top
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottomMargin: Looks.dp(14)
-        spacing: Looks.dp(20)
-        
-        KeyHint { keyLabel: "←→"; actionLabel: Translation.tr("Desktops") }
-        KeyHint { keyLabel: "Tab"; actionLabel: Translation.tr("Windows") }
-        KeyHint { keyLabel: "Enter"; actionLabel: Translation.tr("Open") }
-        KeyHint { keyLabel: "Del"; actionLabel: Translation.tr("Close") }
-    }
-    
-    component KeyHint: Row {
-        property string keyLabel: ""
-        property string actionLabel: ""
-        spacing: 6
-        
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: keyText.width + 14
-            height: 24
-            radius: Looks.radius.medium
-            color: Qt.alpha(Looks.colors.fg, 0.08)
-            border.width: 1
-            border.color: ColorUtils.transparentize(Looks.colors.fg, 0.8)
-            
-            WText {
-                id: keyText
-                anchors.centerIn: parent
-                text: keyLabel
-                font.pixelSize: 12
-                font.weight: Font.Medium
-                color: Looks.colors.fg
-            }
-        }
-        
-        WText {
-            anchors.verticalCenter: parent.verticalCenter
-            text: actionLabel
-            font.pixelSize: Looks.font.pixelSize.normal
-            color: Looks.colors.fg
-            opacity: 0.85
-        }
-    }
-    
-    // Workspace dots indicator
-    Row {
         id: dotsRow
+        visible: !root.isCenteredMode
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottomMargin: 8
-        spacing: 8
-        
+        spacing: Lattice.space2
+
         Repeater {
             model: root.cachedWorkspaces
-            
+
             Item {
+                id: dot
                 required property var modelData
                 required property int index
-                
-                width: dotContent.width
+                readonly property bool isSelected: dot.index === root.selectedSlot
+                readonly property bool isActive: dot.modelData.is_active || dot.modelData.is_focused
+
+                width: mark.width + Lattice.space2
                 height: root.dotsHeight
-                
-                readonly property int windowCount: root.cachedWindowItems.filter(w => w.workspaceSlot === index).length
-                readonly property bool isSelected: index === root.selectedSlot
-                readonly property bool isActive: modelData.is_active || modelData.is_focused
-                
-                Row {
-                    id: dotContent
+
+                Rectangle {
+                    id: mark
                     anchors.centerIn: parent
-                    spacing: 4
-                    
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: isSelected ? 24 : 8
-                        height: 8
-                        radius: 4
-                        color: isActive ? Looks.colors.accent : 
-                               isSelected ? ColorUtils.transparentize(Looks.colors.fg, 0.3) :
-                               ColorUtils.transparentize(Looks.colors.fg, 0.7)
-                        
-                        Behavior on width { 
-                            NumberAnimation { 
-                                duration: Looks.transition.enabled ? 150 : 0
-                                easing.type: Easing.OutCubic 
-                            } 
-                        }
-                        Behavior on color { 
-                            ColorAnimation { 
-                                duration: Looks.transition.enabled ? 120 : 0 
-                            } 
-                        }
-                    }
-                    
-                    // Window count badge
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: windowCount > 0 && isSelected
-                        width: countText.width + 8
-                        height: 16
-                        radius: 8
-                        color: ColorUtils.transparentize(Looks.colors.fg, 0.85)
-                        
-                        WText {
-                            id: countText
-                            anchors.centerIn: parent
-                            text: windowCount.toString()
-                            font.pixelSize: 10
-                            font.weight: Font.Medium
-                            color: Looks.colors.fg
-                        }
-                    }
+                    width: dot.isSelected ? Lattice.s(24) : Lattice.s(8)
+                    height: Lattice.s(4)
+                    radius: Lattice.radiusIndicator
+                    color: dot.isActive ? Lattice.accent : dot.isSelected ? Lattice.text : Lattice.strong
+                    Behavior on width { NumberAnimation { duration: Lattice.brisk; easing.type: Easing.OutCubic } }
+                    Behavior on color { ColorAnimation { duration: Lattice.quick } }
                 }
-                
+
                 MouseArea {
                     anchors.fill: parent
                     anchors.margins: -4
-                    onClicked: root.selectedSlot = index
+                    onClicked: root.selectedSlot = dot.index
                 }
             }
         }

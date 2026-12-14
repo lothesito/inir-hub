@@ -32,12 +32,6 @@ WSettingsPage {
         message: Translation.tr("These settings only apply when using the Windows 11 (Waffle) panel style. Go to Modules to enable it.")
     }
 
-    WSettingsSection {
-        visible: root.isWaffleActive
-        title: Translation.tr("Window Management")
-        icon: "apps"
-    }
-
     WSettingsCard {
         visible: root.isWaffleActive
         title: Translation.tr("Alt+Tab Switcher")
@@ -59,9 +53,9 @@ WSettingsPage {
             onSelected: newValue => NiriKeybinds.setAltTabSource(newValue)
         }
 
-        WSettingsDropdown {
+        WSettingsDrawn {
             label: Translation.tr("Style")
-            icon: "image"
+            art: "switcher"
             description: Translation.tr("Visual layout of the window switcher")
             currentValue: Config.options?.waffles?.altSwitcher?.preset ?? "thumbnails"
             options: [
@@ -189,9 +183,9 @@ WSettingsPage {
             description: root.disabledModuleDescription(Translation.tr("Task View"))
         }
         
-        WSettingsDropdown {
+        WSettingsDrawn {
             label: Translation.tr("View mode")
-            icon: "task-view-dark"
+            art: "desktops"
             description: Translation.tr("Carousel shows desktops equally. Centered highlights the active one.")
             currentValue: Config.options?.waffles?.taskView?.mode ?? "centered"
             options: [
@@ -208,12 +202,6 @@ WSettingsPage {
             checked: Config.options?.waffles?.taskView?.closeOnSelect ?? false
             onToggled: checked => Config.setNestedValue("waffles.taskView.closeOnSelect", checked)
         }
-    }
-
-    WSettingsSection {
-        visible: root.isWaffleActive
-        title: Translation.tr("Behavior")
-        icon: "settings"
     }
 
     WSettingsCard {
@@ -246,47 +234,20 @@ WSettingsPage {
         }
     }
 
-    WSettingsSection {
-        visible: root.isWaffleActive
-        title: Translation.tr("Panels")
-        icon: "panel-left-expand"
-    }
-
     WSettingsCard {
         visible: root.isWaffleActive
-        title: Translation.tr("Start Menu")
-        icon: "start-here"
-
-        WSettingsRow {
-            visible: !root.isPanelEnabled("wStartMenu")
-            label: Translation.tr("Module currently disabled")
-            icon: "info"
-            description: root.disabledModuleDescription(Translation.tr("Start Menu"))
-        }
-
+        title: Translation.tr("Settings UI")
+        icon: "settings"
         WSettingsDropdown {
-            label: Translation.tr("Size preset")
-            icon: "options"
-            description: Translation.tr("Choose the start menu size")
-            currentValue: Config.options?.waffles?.startMenu?.sizePreset ?? "normal"
+            label: Translation.tr("Navigation")
+            icon: "panel-left-expand"
+            currentValue: Config.options?.waffles?.settings?.navigation ?? "auto"
             options: [
-                { value: "mini", displayName: Translation.tr("Mini") },
-                { value: "compact", displayName: Translation.tr("Compact") },
-                { value: "normal", displayName: Translation.tr("Normal") },
-                { value: "large", displayName: Translation.tr("Large") },
-                { value: "wide", displayName: Translation.tr("Wide") }
+                { value: "auto", displayName: Translation.tr("Automatic") },
+                { value: "expanded", displayName: Translation.tr("Expanded") },
+                { value: "compact", displayName: Translation.tr("Compact") }
             ]
-            onSelected: newValue => Config.setNestedValue("waffles.startMenu.sizePreset", newValue)
-        }
-
-        WSettingsSpinBox {
-            label: Translation.tr("Text scale")
-            icon: "auto"
-            description: Translation.tr("Scale text in the start menu")
-            suffix: "%"
-            from: 80; to: 150; stepSize: 5
-            value: Math.round((Config.options?.waffles?.startMenu?.scale ?? 1.0) * 100)
-            onValueChanged: Config.setNestedValue("waffles.startMenu.scale", value / 100.0)
+            onSelected: value => Config.setNestedValue("waffles.settings.navigation", value)
         }
     }
 
@@ -301,11 +262,6 @@ WSettingsPage {
             checked: Config.options?.familyTransitionAnimation ?? true
             onToggled: checked => Config.setNestedValue("familyTransitionAnimation", checked)
         }
-    }
-    
-    WSettingsSection {
-        title: Translation.tr("Weather")
-        icon: "weather-sunny"
     }
     
     // Weather configuration - shared with ii family

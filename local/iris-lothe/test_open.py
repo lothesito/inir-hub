@@ -20,6 +20,7 @@ def fragment(start, end):
 app = '''import QtQuick
 Item {
     id: root
+    property bool dashboardMode: false
     property bool deferredPanelsReady: false
     property bool screenLocked: false
     property bool cluster: true
@@ -92,6 +93,15 @@ Item {
     })
 }
 '''
+if 'if (root.dashboardMode)' in island:
+    app = app.replace('        custom = "other.qml"', """
+        dashboardMode = true
+        check(!details.keepClock && effectivePage === "desktop", "dashboard stays on demand")
+        page = "calendar"
+        check(effectivePage === "calendar", "dashboard navigation")
+        page = ""
+        dashboardMode = false
+        custom = "other.qml" """)
 for singleton in ('GlobalStates', 'IrisStyle', 'IrisDesign'):
     app = app.replace(singleton + '.', 'root.')
 with tempfile.TemporaryDirectory() as folder:

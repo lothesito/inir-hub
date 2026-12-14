@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.glyph
 import qs.modules.ii.kit
 
 ContentPage {
@@ -20,10 +21,12 @@ ContentPage {
         onSelected: value => root.activeSection = value
         searchAliases: ({
             "motion and power": "motion",
-            "blur and glass": "glass"
+            "blur and glass": "glass",
+            "glyph effect": "glyphs"
         })
         options: [
             { displayName: Translation.tr("Glass"), icon: "blur_on", value: "glass" },
+            { displayName: Translation.tr("Glyphs"), icon: "grain", value: "glyphs" },
             { displayName: Translation.tr("Areas"), icon: "tune", value: "areas" },
             { displayName: Translation.tr("Motion"), icon: "animation", value: "motion" }
         ]
@@ -209,6 +212,47 @@ ContentPage {
                 text: Translation.tr("Notify when a restart would free memory")
                 checked: Config.options?.performance?.memoryWarningNotification ?? false
                 onCheckedChanged: Config.setNestedValue("performance.memoryWarningNotification", checked)
+            }
+        }
+    }
+        }
+    }
+
+    SettingsTaskLoader {
+        requested: root.activeSection === "glyphs"
+        sourceComponent: Component {
+    SettingsCardSection {
+        settingsTaskSection: "glyphs"
+        expanded: true
+        icon: "grain"
+        title: Translation.tr("Glyph effect")
+        SettingsGroup {
+            SettingsSwitch {
+                setting: "appearance.imageDust"
+                buttonIcon: "grain"
+                text: Translation.tr("Glyphs under the pointer")
+                description: Translation.tr("Pictures and covers come apart into glyphs where you point.")
+                checked: Config.options?.appearance?.imageDust ?? false
+                onCheckedChanged: Config.setNestedValue("appearance.imageDust", checked)
+            }
+            ContentSubsection {
+                visible: Config.options?.appearance?.imageDust ?? false
+                title: Translation.tr("Made of")
+                GlyphHandPicker {
+                    setting: "appearance.glyph.hand"
+                    currentValue: Config.options?.appearance?.glyph?.hand ?? "auto"
+                    onSelected: value => Config.setNestedValue("appearance.glyph.hand", value)
+                }
+            }
+            ConfigSpinBox {
+                visible: Config.options?.appearance?.imageDust ?? false
+                setting: "appearance.glyph.reach"
+                icon: "open_in_full"
+                text: Translation.tr("Reach") + " (%)"
+                description: Translation.tr("How far the glyphs spread from the pointer.")
+                from: 40; to: 160; stepSize: 10
+                value: Math.round((Config.options?.appearance?.glyph?.reach ?? 1) * 100)
+                onValueModified: Config.setNestedValue("appearance.glyph.reach", value / 100)
             }
         }
     }

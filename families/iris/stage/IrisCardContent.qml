@@ -27,6 +27,8 @@ Item {
     property string kind: ""
     property string screenName: ""
     property bool contentActive: true
+    property date initialCalendarDate: DateTime.clock.date
+    signal calendarDateSelected(date value)
     readonly property real d: IrisStyle.density
     // The card's body (IrisStage sets both): every plate on its edge rounds by what the inset leaves of the body's corner,
     // so the band between them is as wide round the curve as along the sides (DI29).
@@ -308,7 +310,11 @@ Item {
     }
     Component {
         id: calendarCard
-        SectionCard { kind: "calendar" }
+        SectionCard {
+            kind: "calendar"
+            initialCalendarDate: root.initialCalendarDate
+            onCalendarDateSelected: value => root.calendarDateSelected(value)
+        }
     }
     Component {
         id: soundCard
@@ -490,21 +496,21 @@ Item {
             spacing: 12 * root.d
             ResourceUsageMonitor { target: vitalsBody; active: root.contentActive }
             CardHeader {
-                glyph: "monitoring"
-                tint: IrisStyle.muted
+                glyph: "monitor_heart"
+                tint: IrisStyle.accent
                 title: Translation.tr("Vitals")
                 detail: ResourceUsage.cpuFrequencyMhz > 0
                     ? Translation.tr("%1 cores · %2 GHz").arg(ResourceUsage.cpuCoreUsage.length).arg((ResourceUsage.cpuFrequencyMhz / 1000).toFixed(1))
                     : Translation.tr("What this machine is doing")
             }
             // The processor over the last minute (Stats' and iStat's way): the figure large, its average beside it in
-            // grey, one line in one colour over its own glow, the average dashed. Red only past its warning.
+            // grey, one line in the accent over its own glow, the average dashed. Red only past its warning.
             Item {
                 id: chart
                 readonly property var history: Array.from(ResourceUsage.cpuUsageHistory ?? [])
                 readonly property real now: Math.round(ResourceUsage.cpuUsage * 100)
                 readonly property real average: chart.history.length > 0 ? chart.history.reduce((a, b) => a + b, 0) / chart.history.length : 0
-                readonly property color ink: ResourceUsage.cpuUsage >= 0.85 ? IrisStyle.danger : IrisStyle.identity.teal
+                readonly property color ink: ResourceUsage.cpuUsage >= 0.85 ? IrisStyle.danger : IrisStyle.accent
                 Layout.fillWidth: true
                 implicitHeight: chartHead.implicitHeight + (chart.history.length > 2 ? Math.round(68 * root.d) : 0)
                 RowLayout {
@@ -585,16 +591,16 @@ Item {
                 readonly property bool gpu: ResourceUsage.gpuPollingAllowed && ResourceUsage.gpuDevicePath.length > 0
                 readonly property var vitals: [
                     { label: Translation.tr("Memory"), glyph: "memory_alt", level: ResourceUsage.memoryUsedPercentage, value: Math.round(ResourceUsage.memoryUsedPercentage * 100), unit: "%",
-                        detail: ResourceUsage.kbToGbString(ResourceUsage.memoryUsed) + " / " + ResourceUsage.maxAvailableMemoryString, warn: 0.85, tint: IrisStyle.identity.yellow },
+                        detail: ResourceUsage.kbToGbString(ResourceUsage.memoryUsed) + " / " + ResourceUsage.maxAvailableMemoryString, warn: 0.85 },
                     { label: Translation.tr("Heat"), glyph: "device_thermostat", level: ResourceUsage.tempPercentage, value: ResourceUsage.maxTemp, unit: "°C",
-                        detail: Translation.tr("Warns at %1°").arg(ResourceUsage.tempWarningThreshold), warn: ResourceUsage.tempWarningThreshold / 100, tint: IrisStyle.identity.orange },
+                        detail: Translation.tr("Warns at %1°").arg(ResourceUsage.tempWarningThreshold), warn: ResourceUsage.tempWarningThreshold / 100 },
                     { label: Translation.tr("Disk"), glyph: "hard_drive", level: ResourceUsage.diskUsedPercentage, value: Math.round(ResourceUsage.diskUsedPercentage * 100), unit: "%",
-                        detail: Translation.tr("%1 GB free").arg(Math.round((ResourceUsage.diskTotal - ResourceUsage.diskUsed) / 1e9)), warn: 0.9, tint: IrisStyle.identity.blue },
+                        detail: Translation.tr("%1 GB free").arg(Math.round((ResourceUsage.diskTotal - ResourceUsage.diskUsed) / 1e9)), warn: 0.9 },
                     meters.gpu
                         ? { label: Translation.tr("Graphics"), glyph: "developer_board", level: ResourceUsage.gpuUsage, value: Math.round(ResourceUsage.gpuUsage * 100), unit: "%",
-                            detail: ResourceUsage.gpuTemp > 0 ? ResourceUsage.gpuTemp + "°C" : "", warn: 0.9, tint: IrisStyle.identity.purple }
+                            detail: ResourceUsage.gpuTemp > 0 ? ResourceUsage.gpuTemp + "°C" : "", warn: 0.9 }
                         : { label: Translation.tr("Swap"), glyph: "swap_horiz", level: ResourceUsage.swapUsedPercentage, value: Math.round(ResourceUsage.swapUsedPercentage * 100), unit: "%",
-                            detail: ResourceUsage.kbToGbString(ResourceUsage.swapUsed) + " / " + ResourceUsage.maxAvailableSwapString, warn: 0.85, tint: IrisStyle.identity.purple }
+                            detail: ResourceUsage.kbToGbString(ResourceUsage.swapUsed) + " / " + ResourceUsage.maxAvailableSwapString, warn: 0.85 }
                 ]
                 Layout.fillWidth: true
                 spacing: 0
@@ -604,14 +610,12 @@ Item {
                         id: meter
                         required property var modelData
                         required property int index
-                        readonly property color ink: meter.modelData.level >= meter.modelData.warn ? IrisStyle.danger : meter.modelData.tint
+                        readonly property color ink: meter.modelData.level >= meter.modelData.warn ? IrisStyle.danger : IrisStyle.accent
                         Layout.fillWidth: true
                         spacing: 0
-                        Rectangle {
+                        IrisHairline {
                             visible: meter.index > 0
                             Layout.fillWidth: true
-                            implicitHeight: 1
-                            color: IrisStyle.hairline
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -1147,7 +1151,7 @@ Item {
                             color: IrisStyle.fillQuiet
                             IrisImage {
                                 anchors.fill: parent
-                                source: String(showRow.modelData.imageSmall ?? showRow.modelData.image ?? "")
+                                source: typeof AnimeService.coverSource === "function" ? AnimeService.coverSource(String(showRow.modelData.imageSmall || showRow.modelData.image || "")) : ""
                             }
                         }
                         ColumnLayout {
@@ -1241,6 +1245,7 @@ Item {
             }
             IrisMediaCard {
                 id: card
+                bleed: card.contentPadding + player.inset
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top

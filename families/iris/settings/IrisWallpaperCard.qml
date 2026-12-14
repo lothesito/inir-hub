@@ -11,6 +11,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
+import qs.modules.common.glyph
 import qs.modules.iris.components
 import qs.modules.iris.preview
 import qs.modules.iris.style
@@ -76,7 +77,7 @@ ClippingRectangle {
         title: Translation.tr("Profile picture")
         nameFilters: [Translation.tr("Images") + " (*.png *.jpg *.jpeg *.webp *.bmp *.avif)"]
         onAccepted: {
-            setAvatar.command = [Quickshell.shellPath("scripts/accounts/set-avatar.sh"), FileUtils.trimFileProtocol(String(selectedFile))]
+            setAvatar.command = [Directories.inir, "__set-avatar", FileUtils.trimFileProtocol(String(selectedFile))]
             setAvatar.running = true
         }
     }
@@ -362,8 +363,19 @@ ClippingRectangle {
                     opacity: tile.containsMouse || tile.chosen ? 1 : 0.78
                     Behavior on opacity { NumberAnimation { duration: IrisStyle.duration(110); easing.type: IrisStyle.feedbackEasing } }
                     IrisImage {
+                        id: still
                         anchors.fill: parent
                         source: Wallpapers.stillUrlFor(tile.modelData)
+                    }
+                    GlyphField {
+                        surface: "gallery"
+                        anchors.fill: parent
+                        source: still
+                        active: IrisStyle.motionEnabled && still.painted
+                        paper: IrisStyle.light
+                        tracker: tile
+                        tint: IrisStyle.accent
+                        warmth: IrisStyle.secondaryAccent
                     }
                 }
             }

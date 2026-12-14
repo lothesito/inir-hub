@@ -77,7 +77,7 @@ Variants {
                 _monitorName
             )
         readonly property bool internalShaderTransitionRequested:
-            (Config.options?.background?.transition?.enable ?? true)
+            Wallpapers.transitionEnabled
             && !panelRoot.webWallpaperActive
             && AwwwBackend.isInternalShaderTransitionType(
                 Config.options?.background?.transition?.type ?? "crossfade")
@@ -136,11 +136,28 @@ Variants {
         readonly property bool editTyping: editControls.item?.searching ?? false
         Shortcut { sequence: "Ctrl+F"; enabled: panelRoot.ownsEditFocus; onActivated: editControls.item?.focusSearch() }
         Shortcut { sequences: [StandardKey.Undo]; enabled: panelRoot.ownsEditFocus && !panelRoot.editTyping; onActivated: DesktopEditHistory.undo() }
-        Shortcut { sequences: [StandardKey.Redo]; enabled: panelRoot.ownsEditFocus && !panelRoot.editTyping; onActivated: DesktopEditHistory.redo() }
-        Shortcut { sequence: "Left"; enabled: panelRoot.ownsEditFocus && !panelRoot.editTyping && GlobalStates.selectedDesktopWidget.length > 0; onActivated: GlobalStates.desktopWidgetNudge(-1, 0) }
-        Shortcut { sequence: "Right"; enabled: panelRoot.ownsEditFocus && !panelRoot.editTyping && GlobalStates.selectedDesktopWidget.length > 0; onActivated: GlobalStates.desktopWidgetNudge(1, 0) }
-        Shortcut { sequence: "Up"; enabled: panelRoot.ownsEditFocus && !panelRoot.editTyping && GlobalStates.selectedDesktopWidget.length > 0; onActivated: GlobalStates.desktopWidgetNudge(0, -1) }
-        Shortcut { sequence: "Down"; enabled: panelRoot.ownsEditFocus && !panelRoot.editTyping && GlobalStates.selectedDesktopWidget.length > 0; onActivated: GlobalStates.desktopWidgetNudge(0, 1) }
+        Shortcut { sequences: [StandardKey.Redo, "Ctrl+Y"]; enabled: panelRoot.ownsEditFocus && !panelRoot.editTyping; onActivated: DesktopEditHistory.redo() }
+        readonly property bool nudging: panelRoot.ownsEditFocus && !panelRoot.editTyping
+            && GlobalStates.selectedDesktopWidget.startsWith(panelRoot.outputName + "::")
+        Shortcut { sequence: "Left"; enabled: panelRoot.nudging; onActivated: GlobalStates.desktopWidgetNudge(-1, 0) }
+        Shortcut { sequence: "Right"; enabled: panelRoot.nudging; onActivated: GlobalStates.desktopWidgetNudge(1, 0) }
+        Shortcut { sequence: "Up"; enabled: panelRoot.nudging; onActivated: GlobalStates.desktopWidgetNudge(0, -1) }
+        Shortcut { sequence: "Down"; enabled: panelRoot.nudging; onActivated: GlobalStates.desktopWidgetNudge(0, 1) }
+        Shortcut { sequence: "Shift+Left"; enabled: panelRoot.nudging; onActivated: GlobalStates.desktopWidgetNudge(-10, 0) }
+        Shortcut { sequence: "Shift+Right"; enabled: panelRoot.nudging; onActivated: GlobalStates.desktopWidgetNudge(10, 0) }
+        Shortcut { sequence: "Shift+Up"; enabled: panelRoot.nudging; onActivated: GlobalStates.desktopWidgetNudge(0, -10) }
+        Shortcut { sequence: "Shift+Down"; enabled: panelRoot.nudging; onActivated: GlobalStates.desktopWidgetNudge(0, 10) }
+        Shortcut {
+            sequences: [StandardKey.Delete, "Backspace"]
+            enabled: panelRoot.nudging
+            onActivated: {
+                const chosen = DesktopEditStage.chosen
+                const widget = chosen?.output === panelRoot.outputName ? chosen.widget : null
+                if (!widget || widget.locked) return
+                GlobalStates.clearDesktopWidgetSelection()
+                widget.takeAway()
+            }
+        }
 
         MouseArea {
             anchors.fill: parent
@@ -172,11 +189,11 @@ Variants {
         on_FamilyOwnsScreenChanged: if (!panelRoot._familyOwnsScreen) desktopMenu.open = false
 
         readonly property int _wallpaperTransitionDurationMs: {
-            const transitionBaseDuration = Config.options?.background?.transition?.duration ?? 800
-            const qmlTransitionDuration = (Config.options?.background?.transition?.enable ?? true)
+            const transitionBaseDuration = Wallpapers.transitionBaseMs
+            const qmlTransitionDuration = Wallpapers.transitionEnabled
                 ? Looks.effectiveDuration(transitionBaseDuration)
                 : 0
-            const awwwTransitionDuration = AwwwBackend.active ? AwwwBackend.transitionDurationMs : 0
+            const awwwTransitionDuration = AwwwBackend.active && AwwwBackend.transitionsEnabled ? AwwwBackend.transitionDurationMs : 0
             return Math.max(qmlTransitionDuration, awwwTransitionDuration)
         }
 
@@ -208,6 +225,7 @@ Variants {
 
         // Dynamic focus based on windows
         property bool hasWindowsOnCurrentWorkspace: {
+            if (CompositorService.isJay) return CompositorService.hasWindowsOnOutput(panelRoot.modelData?.name ?? "")
             try {
                 if (CompositorService.isNiri && typeof NiriService !== "undefined" && NiriService.windows && NiriService.workspaces) {
                     const allWs = Object.values(NiriService.workspaces);
@@ -333,10 +351,10 @@ Variants {
                 // The picture a video replaces stays until the video has something to show.
                 readonly property bool liveCovers: panelRoot.wallpaperIsVideo && videoWallpaper.opacity === 1
                 readonly property bool needsStaticTexture:
-                    !wallpaperContainer.liveCovers
+                    (!wallpaperContainer.liveCovers || handoff.busy)
                     && (panelRoot.showInternalStaticWallpaper
                         || wallpaperContainer.localBlurNeedsStaticTexture
-                        || panelRoot.internalShaderTransitionRequested)
+                        || panelRoot.internalShaderTransitionRequested || handoff.busy)
 
                 // Fit and center leave bars around the picture: black, as awww draws them, never what awww holds underneath.
                 Rectangle {
@@ -348,6 +366,8 @@ Variants {
 
                 WallpaperCrossfader {
                     id: wallpaper
+                    onShowingRequestedChanged: glyphs.pictureInvalidated()
+                    onTransitionFinished: glyphs.pictureInvalidated()
                     readonly property bool shaderOverlayHeld: panelRoot.internalShaderTransitionRequested
                         && (wallpaper.shaderTransitionBusy
                             || panelRoot.internalShaderPreviewActive
@@ -356,21 +376,22 @@ Variants {
                     fillMode: Wallpapers.imageFillFor(panelRoot.fillMode)
                     // Decoded at the size it is drawn, not the file's full resolution; tile and center draw it at its own.
                     sourceSize: panelRoot.fillMode === "tile" || panelRoot.fillMode === "center" ? Qt.size(0, 0)
-                        : Qt.size(Math.ceil(wallpaperContainer.width * panelRoot.devicePixelRatio),
+                        : glyphs.item?.readSize ?? Qt.size(Math.ceil(wallpaperContainer.width * panelRoot.devicePixelRatio),
                             Math.ceil(wallpaperContainer.height * panelRoot.devicePixelRatio))
                     // A scaling awww does not draw (fit, stretch, tile, center, span) hides awww's transition: this one runs.
-                    enableTransitions: (!AwwwBackend.active
+                    enableTransitions: !handoff.busy && (!AwwwBackend.active
                             || panelRoot.internalShaderTransitionRequested
                             || !AwwwBackend.supportsFillMode(panelRoot.fillMode))
                         && (Config.options?.background?.transition?.enable ?? true)
                     transitionType: Config.options?.background?.transition?.type ?? "crossfade"
                     transitionDirection: Config.options?.background?.transition?.direction ?? "right"
-                    transitionBaseDuration: Config.options?.background?.transition?.duration ?? 800
+                    transitionBaseDuration: Wallpapers.configuredTransitionDuration
                     source: wallpaperContainer.needsStaticTexture
-                        && !(glyphs.active && glyphs.ownSubject) && !panelRoot.webWallpaperActive ? panelRoot.wallpaperSourceRaw : ""
-                    hold: panelRoot.wallpaperIsVideo
-                    visible: !panelRoot.webWallpaperActive && !wallpaperContainer.liveCovers && ready
-                    opacity: panelRoot.showInternalStaticWallpaper
+                        && !(glyphs.active && glyphs.ownSubject) && !panelRoot.webWallpaperActive ? handoff.stillPath : ""
+                    hold: handoff.busy ? !handoff.fromVideo : panelRoot.wallpaperIsVideo
+                    visible: !panelRoot.webWallpaperActive && (!wallpaperContainer.liveCovers || handoff.busy) && ready
+                    z: handoff.busy && !handoff.fromVideo ? 1 : 0
+                    opacity: handoff.busy || panelRoot.showInternalStaticWallpaper
                         || wallpaper.shaderOverlayHeld ? 1 : 0
                     layer.enabled: wallpaperContainer.needsStaticTexture
                         && !panelRoot.showInternalStaticWallpaper
@@ -386,8 +407,10 @@ Variants {
                         : ""
                     asynchronous: true
                     cache: false
-                    sourceSize.width: 1920
-                    sourceSize.height: 1080
+                    sourceSize: glyphs.item && panelRoot.fillMode !== "tile" && panelRoot.fillMode !== "center"
+                        ? glyphs.item.readSize : Qt.size(1920, 1080)
+                    onCurrentFrameChanged: glyphs.item?.pictureFrame()
+                    onStatusChanged: glyphs.pictureInvalidated()
                     visible: panelRoot.wallpaperIsGif && !blurEffect.visible && !panelRoot.externalMainWallpaperActive
                     playing: visible && panelRoot.enableAnimation
                         && !GlobalStates.screenLocked && !Looks.gameModeActive
@@ -409,22 +432,29 @@ Variants {
                 VideoCrossfader {
                     id: videoWallpaper
                     anchors.fill: parent
-                    visible: opacity > 0 && !blurEffect.visible
+                    publishOutput: panelRoot._monitorName
+                    visible: (opacity > 0 || handoff.busy) && !blurEffect.visible
+                    z: handoff.busy && handoff.fromVideo ? 1 : 0
                     opacity: videoWallpaper.presents ? 1 : 0
                     Behavior on opacity {
-                        enabled: Looks.transition.enabled
+                        enabled: Looks.transition.enabled && !handoff.managed && !Wallpapers.glyphs
                         NumberAnimation { duration: Looks.transition.duration.fast; easing.type: Easing.BezierSpline; easing.bezierCurve: Looks.transition.easing.bezierCurve.standard }
                     }
-                    linger: panelRoot._familyOwnsScreen ? panelRoot._wallpaperTransitionDurationMs + 450 : 0
-                    source: (panelRoot.wallpaperIsVideo && panelRoot._familyOwnsScreen && !panelRoot.webWallpaperActive && !(glyphs.active && glyphs.ownSubject))
-                        ? panelRoot.wallpaperSourceRaw : ""
+                    linger: panelRoot._familyOwnsScreen && !handoff.managed ? (glyphs.active ? 1 : panelRoot._wallpaperTransitionDurationMs + 450) : 0
+                    releaseOnCover: glyphs.active
+                    coverReady: !panelRoot.wallpaperIsVideo && (panelRoot.wallpaperIsGif ? gifWallpaper.status === AnimatedImage.Ready : wallpaper.showingRequested)
+                    source: (panelRoot._familyOwnsScreen && !panelRoot.webWallpaperActive && !(glyphs.active && glyphs.ownSubject))
+                        ? handoff.videoPath : ""
                     fillMode: Wallpapers.videoFillFor(panelRoot.fillMode)
                     enableTransitions: Config.options?.background?.transition?.enable ?? true
-                    transitionBaseDuration: Config.options?.background?.transition?.duration ?? 800
-                    decodeHeight: glyphs.item?.readHeight ?? -1
+                    transitionBaseDuration: Wallpapers.configuredTransitionDuration
+                    decodeHeight: glyphs.item?.videoReadHeight ?? -1
                     decodeFps: glyphs.item?.readFps ?? 0
+                    glyphPlayback: glyphs.active
+                    seamlessLoop: !glyphs.active || !!glyphs.options.smoothLoop
                     reportFrames: glyphs.active
                     onFrameShown: glyphs.item?.pictureFrame()
+                    onPresentationChanged: glyphs.pictureInvalidated()
                     shouldPlay: panelRoot.enableAnimation && !GlobalStates.screenLocked
                         && !Looks.gameModeActive && !Wallpapers.batteryPauseActive
                         && panelRoot._familyOwnsScreen
@@ -440,6 +470,17 @@ Variants {
                         blur: ((panelRoot.wEffects.blurRadius ?? 32) * Math.max(0, Math.min(1, panelRoot.thumbnailBlurStrength / 100))) / 100.0
                         blurMax: 64
                     }
+                }
+                WallpaperMediaHandoff {
+                    id: handoff
+                    anchors.fill: parent
+                    path: panelRoot.wallpaperSourceRaw
+                    available: panelRoot._familyOwnsScreen && !panelRoot.webWallpaperActive
+                        && !blurEffect.visible && !(glyphs.active && glyphs.ownSubject)
+                    still: wallpaper
+                    video: videoWallpaper
+                    captureHeight: glyphs.item?.videoReadHeight ?? 0
+                    onVisualTransitionChanged: glyphs.pictureInvalidated()
                 }
             }
 
@@ -458,9 +499,11 @@ Variants {
 
             WallpaperGlyphs {
                 id: glyphs
+                requestedReady: panelRoot.wallpaperIsVideo ? (videoWallpaper.currentFrame || videoWallpaper.replaceWithPoster) : (!videoWallpaper.presents && (panelRoot.wallpaperIsGif ? gifWallpaper.status === AnimatedImage.Ready : wallpaper.showingRequested))
                 publishPhase: Plugins.active === "waffle" && !panelRoot.backdropOnly
                 live: panelRoot._familyOwnsScreen && panelRoot.visible
-                framed: panelRoot.wallpaperIsVideo && videoWallpaper.shouldPlay
+                pictureTransitioning: handoff.visualTransition || wallpaper.visualTransition || videoWallpaper.visualTransition
+                framed: (panelRoot.wallpaperIsVideo && videoWallpaper.shouldPlay) || (panelRoot.wallpaperIsGif && gifWallpaper.playing)
                 anchors.fill: wallpaperContainer
                 picture: panelRoot.webWallpaperActive ? null : wallpaperContainer
                 path: panelRoot.wallpaperSourceRaw
@@ -513,10 +556,10 @@ Variants {
                 WaffleBackgroundClock {
                     id: backgroundClockWidget
                     outputName: panelRoot.modelData?.name ?? ""
-                    screenWidth: panelRoot.screen.width
-                    screenHeight: panelRoot.screen.height
-                    scaledScreenWidth: panelRoot.screen.width
-                    scaledScreenHeight: panelRoot.screen.height
+                    screenWidth: panelRoot.screen?.width ?? panelRoot.width
+                    screenHeight: panelRoot.screen?.height ?? panelRoot.height
+                    scaledScreenWidth: screenWidth
+                    scaledScreenHeight: screenHeight
                     wallpaperScale: 1
                     wallpaperPath: panelRoot.wallpaperIsVideo
                         ? (panelRoot.wallpaperThumbnail || panelRoot.wallpaperSourceRaw)

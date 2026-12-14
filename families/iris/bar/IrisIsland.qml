@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Shapes
 import Quickshell
@@ -36,6 +37,7 @@ Item {
     readonly property bool barDragActive: barZones.lifted.length > 0
     readonly property string barHover: barZones.hoveredKind
     property var targetScreen
+    property var feedbackCard: null
     property real availableWidth: 800
     property real availableAcross: 800
     property real compactHeight: 42
@@ -50,9 +52,11 @@ Item {
     property bool expanded: false
     property bool pinned: false
     property string page: ""
+    property date dashboardSelectedDate: DateTime.clock.date
 
     readonly property real d: IrisStyle.density
     readonly property var options: Config.options?.iris?.bar ?? ({})
+    readonly property bool dashboardMode: String(root.options?.expandedLayout ?? "pages") === "dashboard"
     readonly property real clockScale: Math.max(0.8, Math.min(1.5, Number(root.options?.clockScale ?? 100) / 100))
     readonly property real breathing: Math.max(0.5, Math.min(2.5, Number(root.options?.padding ?? 100) / 100))
     readonly property color clockAccent: IrisStyle.clockAccent
@@ -89,7 +93,7 @@ Item {
     property int arrangeSteps: 0
     property real arrangeSpan: 0
     readonly property bool studio: IrisState.arrange && root.focusedOutput && root.visualExpanded
-        && root.effectivePage === "desktop"
+        && root.effectivePage === "desktop" && !root.dashboardMode
     Connections {
         target: root
         function onVisualExpandedChanged(): void { if (!root.visualExpanded && root.focusedOutput) IrisState.arrange = false }
@@ -192,6 +196,7 @@ Item {
     // Live activities); the privacy dot shows either way. A video call with the camera tile off shows as a call.
     readonly property var acts: root.options?.activities ?? ({})
     readonly property bool cameraTile: Privacy.cameraActive && root.acts.camera !== false
+    readonly property bool micTile: Privacy.micActive && root.acts.call !== false
     readonly property var activityOrder: IrisStyle.islandActivityOrder(root.acts.order)
     readonly property var activities: {
         const list = []
@@ -201,7 +206,7 @@ Item {
             else if (kind === "timer" && root.timerKind.length > 0) list.push("timer")
             else if (kind === "task") for (const job of root.tasks.slice(0, 2)) list.push("task")
             else if (kind === "camera" && root.cameraTile) list.push("camera")
-            else if (kind === "call" && Privacy.micActive && !root.cameraTile) list.push("mic")
+            else if (kind === "call" && root.micTile && !root.cameraTile) list.push("mic")
             else if (kind === "media" && root.hasMedia) list.push("media")
         }
         return list
@@ -209,7 +214,7 @@ Item {
     readonly property string primary: root.activities[0] ?? "idle"
     readonly property string secondary: root.activities[1] ?? ""
     readonly property var secondaryTask: root.primary === "task" ? (root.tasks[1] ?? null) : root.task
-    readonly property bool privacyLive: Privacy.anyActive
+    readonly property bool privacyLive: root.micTile || root.cameraTile || Privacy.screenSharing
     // A Cluster Island is the clock with the song beside it; a live activity (recording, a timer, a job) takes the
     // Island itself, as on a phone, and what comes after it detaches into the left bubble.
     // The song never takes a Cluster Island: the first activity that is not it does, wherever the song stands.
@@ -236,7 +241,7 @@ Item {
     }
     // A call, as a phone shows one: since when something has been listening through the microphone.
     property real micSince: 0
-    readonly property bool micLive: Privacy.micActive
+    readonly property bool micLive: root.micTile
     onMicLiveChanged: root.micSince = root.micLive ? Date.now() : 0
     readonly property string micElapsed: root.micSince > 0 ? root.clockText(Math.max(0, Math.floor((root.now - root.micSince) / 1000))) : "0:00"
     readonly property string micApp: String((Privacy.micApps ?? [])[0] ?? "")
@@ -250,6 +255,7 @@ Item {
         return kind === "media" ? "media" : "activity"
     }
     readonly property string effectivePage: {
+        if (root.dashboardMode) return root.page.length > 0 ? root.page : "desktop"
         // The player lives in the side bubble in a cluster. Prepare the same page the center opens.
         const requested = root.page.length > 0 ? root.page : root.tapPage
         if (requested === "media" && !root.hasMedia) return root.pageFor(root.primary)
@@ -285,7 +291,7 @@ Item {
     readonly property var navEntries: {
         const glyphs = { media: "music_note", activity: root.recording ? "radio_button_checked"
                 : root.timerKind.length > 0 ? root.timerGlyph : root.task ? String(root.task.glyph ?? "bolt")
-                : Privacy.micActive ? "mic" : Privacy.cameraActive ? "videocam" : Privacy.screenSharing ? "screen_share" : "bolt",
+                : root.micTile ? "mic" : root.cameraTile ? "videocam" : Privacy.screenSharing ? "screen_share" : "bolt",
             desktop: "space_dashboard", shelf: "inventory_2", weather: Icons.getWeatherIcon(Weather.data?.wCode, Weather.isNightNow()) ?? "partly_cloudy_day",
             calendar: "calendar_month", vitals: "monitor_heart", tray: "apps", tools: "timer", focus: "left_panel_open",
             today: "right_panel_open", controls: "tune", settings: "settings" }
@@ -303,7 +309,9 @@ Item {
         }
         return out
     }
-    readonly property var pageCycle: root.navEntries.filter(entry => (entry.page ?? "").length > 0).map(entry => entry.page)
+    readonly property var pageCycle: root.dashboardMode ? [...new Set(["desktop", "calendar", "media", "vitals", "weather"].concat(
+        root.navEntries.filter(entry => (entry.page ?? "").length > 0).map(entry => entry.page)))]
+        : root.navEntries.filter(entry => (entry.page ?? "").length > 0).map(entry => entry.page)
     function activateNav(kind: string): void {
         const page = root.navPageOf(kind)
         if (kind === "controls") {
@@ -337,6 +345,8 @@ Item {
     }
     property real pageWheel: 0
     function wheelPages(event, vertical: bool): void {
+        // In Dashboard the wheel belongs to its content, not page selection.
+        if (root.dashboardMode) { event.accepted = false; return }
         const dx = event.angleDelta.x !== 0 ? event.angleDelta.x : event.pixelDelta.x * 4
         const dy = event.angleDelta.y !== 0 ? event.angleDelta.y : event.pixelDelta.y * 4
         const across = Math.abs(dx) > Math.abs(dy)
@@ -350,6 +360,12 @@ Item {
     }
 
     function openPage(nextPage: string, pin: bool, origin): void {
+        // The gallery owns the space below the Island. Only an explicit
+        // activation may hand that space back, never a passing pointer.
+        if (GlobalStates.wallpaperSelectorOpen) {
+            if (!pin) return
+            GlobalStates.wallpaperSelectorOpen = false
+        }
         root.page = nextPage
         root.pageOrigin = origin ?? null
         if (origin) { root.pageOriginX = -1; root.pageOriginY = -1 }
@@ -434,7 +450,7 @@ Item {
         title: Translation.tr("Profile picture")
         nameFilters: [Translation.tr("Images") + " (*.png *.jpg *.jpeg *.webp *.bmp *.avif)"]
         onAccepted: {
-            setAvatar.command = [Quickshell.shellPath("scripts/accounts/set-avatar.sh"), FileUtils.trimFileProtocol(String(selectedFile))]
+            setAvatar.command = [Directories.inir, "__set-avatar", FileUtils.trimFileProtocol(String(selectedFile))]
             setAvatar.running = true
         }
     }
@@ -468,7 +484,7 @@ Item {
     readonly property bool feedback: (feedbackTimer.running || root.wheelHold) && !root.expanded && !root.fullscreenCovered
     readonly property var brightnessMonitor: Brightness.getMonitorForScreen(root.targetScreen)
     readonly property real feedbackValue: root.feedbackKind === "brightness"
-        ? (root.brightnessMonitor?.brightness ?? 0)
+        ? (root.brightnessMonitor?.ready ? root.brightnessMonitor.brightness : NaN)
         : root.feedbackKind === "mic" ? (Audio.micVolume ?? 0) : (Audio.value ?? 0)
     readonly property bool feedbackMuted: root.feedbackKind === "mic" ? Audio.micMuted
         : root.feedbackKind === "volume" ? (Audio.sink?.audio?.muted ?? false) : false
@@ -505,7 +521,7 @@ Item {
     readonly property bool noticeSized: String(root.notices?.style ?? "compact") === "large" && !root.vertical
     readonly property bool noticeLarge: root.noticeSized && root.eventShown && !root.feedback && !root.dropHover
     // The floating Island's own body grows; on a bar the hanging body does.
-    readonly property bool noticeGrows: root.noticeLarge && !root.anchored
+    readonly property bool noticeGrows: root.noticeLarge && !root.anchored && !root.feedbackCard
     IrisSpring { id: noticeSpring; surface: "island"; intent: "move"; to: root.noticeGrows ? 1 : 0; minimum: 0; epsilon: 0.002 }
     readonly property real noticeOpen: noticeSpring.value
     // The card owns its measure (IslandNoticeCard): the bodies only grow to it.
@@ -828,7 +844,24 @@ Item {
     readonly property real satelliteOffset: root.satelliteGap + Math.round(IrisStyle.fuseEdge / 4 * root.notchness)
     readonly property real fillet: Math.round(chassis.radius * 0.62 * root.notchness)
     readonly property real expandedRoom: root.vertical ? root.availableAcross : root.availableWidth - 2 * (root.bubble + root.satelliteGap)
-    readonly property real pageBodyWidth: root.effectivePage === "controls" ? (Math.max(340, Number(Config.options?.iris?.controlCenter?.width ?? 360))
+    // Dashboard is a workspace, not a collection of independent popovers. Its canvas
+    // is fixed for the entire open session; only the content inside it changes.
+    property real dashboardNaturalHeight: 0
+    readonly property real openRoom: {
+        const name = root.targetScreen?.name ?? ""
+        const screenH = root.Window.window?.height ?? root.targetScreen?.height ?? 1080
+        const gap = Math.round(8 * root.d)
+        const clear = edge => Math.max(IrisFrame.safeInset(edge, name),
+            IrisFrame.band + IrisFrame.emptyDepth(edge) + IrisFrame.musicReach(edge)) + gap
+        if (root.vertical) return screenH - clear("top") - clear("bottom")
+        const start = !extension.anchoredShape ? 0 : root.zoned && !root.fromHeart ? root.stripHeight + root.floatGap
+            : root.grownPage ? 0 : chassis.restHeight + root.seam
+        return screenH - IrisFrame.band - IrisFrame.islandMargin - start - clear(root.bottomEdge ? "top" : "bottom")
+    }
+    readonly property real pageBodyWidth: root.dashboardMode
+        ? Math.min(Math.max(600, Math.min(1400, Number(root.options?.dashboardWidth ?? 840))) * root.d,
+            Math.max(360 * root.d, (root.targetScreen?.width ?? 1280) * 0.72))
+        : root.effectivePage === "controls" ? (Math.max(340, Number(Config.options?.iris?.controlCenter?.width ?? 360))
             + (IrisState.controlEdit ? IrisControlOptions.editorExtra : 0)) * root.d + 2 * root.padding
             : (root.effectivePage === "activity" ? root.pageWidth * 384 / 440 : root.pageWidth) * root.d
     readonly property int navButtons: root.navEntries.filter(entry => entry.kind !== "|").length
@@ -851,9 +884,9 @@ Item {
         widths[name] = root.openWidth
         IrisState.islandOpenWidth = widths
     }
-    readonly property real expandedWidth: Math.min(root.expandedRoom, Math.max(root.pageBodyWidth, root.navWidth + 2 * root.padding))
+    readonly property real expandedWidth: Math.min(root.expandedRoom, Math.max(root.pageBodyWidth, root.dashboardMode ? 0 : root.navWidth + 2 * root.padding))
     readonly property real pageWidth: Math.max(360, Math.min(600, Number(root.options?.pageWidth ?? 440)))
-    readonly property real padding: Math.round(20 * root.d)
+    readonly property real padding: Math.round((root.dashboardMode ? 16 : 20) * root.d)
     readonly property bool editingDesktop: GlobalStates.widgetEditMode
         && root.targetScreen?.name === GlobalStates.focusedScreen?.name
     // A file held over the Island (AirDrop's radar): what it carries, and the Shelf it lands on if it waits there.
@@ -887,8 +920,8 @@ Item {
         }
     }
     readonly property string compactMode: root.dropHover && !root.anchored && !root.expanded ? "drop"
-        : root.feedback && !root.anchored ? "feedback"
-        : root.eventShown && !root.anchored ? (root.noticeGrows ? "notice" : "event")
+        : root.feedback && !root.anchored && !root.feedbackCard ? "feedback"
+        : root.eventShown && !root.anchored && !root.feedbackCard ? (root.noticeGrows ? "notice" : "event")
         : IrisStyle.cluster && !root.zoned ? (root.islandActivity.length > 0 ? root.islandActivity : "clock") : root.primary
     readonly property string layout: String(root.options?.layout ?? "island")
     // Menu bar: a thin strip across the edge with the heart hanging from its middle as a notch.
@@ -949,7 +982,7 @@ Item {
     readonly property var compactRows: ({ idle: idleRow, media: idleRow, record: recordRow,
         timer: timerRow, task: taskRow, mic: micRow, camera: cameraRow, clock: clockRow, event: eventRow, feedback: feedbackRow,
         drop: dropRow })
-    readonly property real compactContentWidth: root.vertical ? compactColumn.implicitHeight
+    readonly property real compactContentWidth: root.vertical ? (compactColumn.item?.implicitHeight ?? root.compactHeight * 2.1)
         : root.faceTakes ? (designFace.item?.contentWidth ?? 0) + 2 * root.sideSlot
         : (root.compactRows[root.compactMode]?.implicitWidth ?? 0) + 2 * root.sideSlot
     readonly property real compactFloor: root.compactHeight * 2.1
@@ -1044,8 +1077,20 @@ Item {
         : root.feedback ? "feedback"
         : root.eventShown ? "event" : ""
     onWantedRoleChanged: if (root.wantedRole.length > 0) root.extensionRole = root.wantedRole
-    readonly property bool extensionOpen: root.wantedRole.length > 0 && (root.anchored
-        ? !(root.inlinePages && root.wantedRole === "page") : root.pagesHang && root.wantedRole === "page")
+    readonly property bool detachedFeedback: root.feedbackCard !== null && root.extensionRole !== "page"
+    readonly property bool extensionOpen: root.wantedRole.length > 0 && (root.detachedFeedback || (root.anchored
+        ? !(root.inlinePages && root.wantedRole === "page") : root.pagesHang && root.wantedRole === "page"))
+    function feedbackPosition(w: real, h: real): var {
+        if (!root.feedbackCard) return null
+        const name = root.targetScreen?.name ?? ""
+        const window = root.QsWindow.window
+        const position = IrisFrame.feedbackPlacement(root.feedbackCard, w, h,
+            window?.width ?? root.targetScreen?.width ?? 0, window?.height ?? root.targetScreen?.height ?? 0, name)
+        if (!position) return null
+        void (root.x + root.y + (root.parent?.x ?? 0) + (root.parent?.y ?? 0))
+        const local = root.mapFromItem(window?.contentItem, position.x, position.y)
+        return { x: local.x, y: local.y, side: position.side }
+    }
     readonly property real joinFillet: Math.round(root.compactHeight * 0.6)
     readonly property real floatGap: Math.round(6 * root.d)
     readonly property Item extensionOrigin: root.extensionRole === "page" ? root.pageOrigin
@@ -1089,11 +1134,11 @@ Item {
         return Math.round(Math.max(min, Math.min(max, root.originCenterY - height / 2)))
     }
 
-    implicitWidth: root.vertical ? chassis.across + (extension.anchoredShape ? extension.reach : 0)
-        : Math.max(chassis.width + 2 * Math.max(root.sideReserve, root.fillet), root.pagesHang ? extension.width : 0)
+    implicitWidth: root.vertical ? chassis.across + (extension.anchoredShape && !root.detachedFeedback ? extension.reach : 0)
+        : Math.max(chassis.width + 2 * Math.max(root.sideReserve, root.fillet), root.pagesHang && !root.detachedFeedback ? extension.width : 0)
     implicitHeight: root.vertical ? chassis.height + 2 * Math.max(root.sideReserve, root.fillet)
-        : chassis.bodyHeight + (root.anchored || root.pagesHang ? extension.reach + root.seam * extension.presentation : 0)
-    readonly property rect extensionArea: (root.anchored || root.pagesHang) && extension.reach > 0.5
+        : chassis.bodyHeight + (!root.detachedFeedback && (root.anchored || root.pagesHang) ? extension.reach + root.seam * extension.presentation : 0)
+    readonly property rect extensionArea: extension.visible && (root.anchored || root.pagesHang || root.detachedFeedback) && extension.reach > 0.5
         ? Qt.rect(extension.x, extension.y, extension.width, extension.height)
         : Qt.rect(0, 0, 0, 0)
     // The input region is a Wayland commit: while a shape is under way it only
@@ -1135,7 +1180,7 @@ Item {
     property bool pointerHeld: false
     onPointerHeldChanged: if (!root.pointerHeld && !root.pointerOnIsland && root.expanded && !root.pinned) leaveDelay.restart()
 
-    readonly property bool fullscreenCovered: CompositorService.isNiri
+    readonly property bool fullscreenCovered: (CompositorService.fullscreenStateSupported ?? CompositorService.isNiri)
         && GameMode.hasFullscreenOnOutput(root.targetScreen?.name ?? "")
         && !NiriService.inOverview
     readonly property bool suppressed: root.fullscreenCovered && !root.feedback && !root.expanded
@@ -1148,7 +1193,7 @@ Item {
     property point pointerScene: Qt.point(-1000, -1000)
     function trackDwell(position: point): void {
         root.pointerScene = position
-        if (root.feedback || root.editingDesktop || wheelQuiet.running) { hoverDelay.stop(); return }
+        if (GlobalStates.wallpaperSelectorOpen || root.feedback || root.editingDesktop || wheelQuiet.running) { hoverDelay.stop(); return }
         if (Math.abs(position.x - root.dwellAnchor.x) + Math.abs(position.y - root.dwellAnchor.y) < 4) return
         root.dwellAnchor = position
         if ((root.options?.hoverExpand ?? true) && root.hoverArmed && !root.fullWidth && !root.expanded
@@ -1451,7 +1496,10 @@ Item {
         }
         function onWallpaperSelectorOpenChanged(): void {
             root.publishRestOrigin()
-            if (GlobalStates.wallpaperSelectorOpen) root.expanded = false
+            if (GlobalStates.wallpaperSelectorOpen) {
+                hoverDelay.stop()
+                root.expanded = false
+            }
         }
         function onSearchOpenChanged(): void {
             root.publishRestOrigin()
@@ -1722,9 +1770,9 @@ Item {
     // polish) or, failing that, after the animations and before the field syncs. Same frame, never a turn later.
     readonly property string shapeKey: [root.x, root.y, root.parent?.x ?? 0, root.parent?.y ?? 0,
         chassis.x, chassis.width, chassis.bodyHeight, chassis.radius,
-        extension.x, extension.y, extension.width, extension.height,
+        extension.x, extension.y, extension.width, extension.height, extension.visible, root.detachedFeedback,
         leftSatellite.x, rightSatellite.x, auxiliarySatellite.x, leftSatellite.width,
-        badgePill.x, badgePill.y, badgePill.bodyWidth, badgePill.visible,
+        badgePill.x, badgePill.y, badgePill.bodyWidth, badgePill.visible, root.feedbackCard !== null,
         compactColumn.y, compactColumn.height].join()
     property bool shapesDirty: false
     property int shapeRevision: 0
@@ -1823,7 +1871,7 @@ Item {
             const floating = root.zoned && !root.vertical && !root.fromHeart
             const grown = root.grownPage
             const shelved = root.zoned && root.fromHeart
-            const sink = grown || shelved ? 0 : root.fullWidth && !floating ? Math.min(extension.radius, root.compactHeight) : 0
+            const sink = root.detachedFeedback || grown || shelved ? 0 : root.fullWidth && !floating ? Math.min(extension.radius, root.compactHeight) : 0
             out.push({ x: page.x - (root.vertical && !root.rightEdge ? sink : 0), y: page.y - (!root.vertical && !root.bottomEdge ? sink : 0),
                 width: extension.width + (root.vertical ? sink : 0), height: extension.height + (root.vertical ? 0 : sink),
                 radius: extension.radius, paints: true, id: "islandPage",
@@ -1831,16 +1879,16 @@ Item {
                 // into the strip or the band it is welded to.
                 art: artBackdrop.item && artBackdrop.opacity > 0 ? artBackdrop : null, artShow: artBackdrop.opacity,
                 artRise: Math.round(44 * root.d),
-                fuse: grown ? IrisStyle.fuseEdge : IrisStyle.fuseDeep,
+                fuse: root.detachedFeedback ? 0 : grown ? IrisStyle.fuseEdge : IrisStyle.fuseDeep,
                 // Inline, the page is the chassis rectangle itself: a smooth union of two equal shapes swells the contour by fuse / 4.
-                joins: root.pagesHang && !floating ? (root.clearStrip ? "islandnotch" : "island")
+                joins: root.detachedFeedback ? "" : root.pagesHang && !floating ? (root.clearStrip ? "islandnotch" : "island")
                     : !extension.anchoredShape || floating ? "" : grown && root.clearStrip ? (IrisFrame.framed ? "frame" : "edge")
                     : root.clearStrip ? "islandnotch" : "island" })
         }
         if (badgePill.visible) {
             const at = badgePill.mapToItem(root.QsWindow.window?.contentItem, (badgePill.width - badgePill.bodyWidth) / 2, 0)
             out.push({ x: at.x, y: at.y, width: badgePill.bodyWidth, height: badgePill.height, radius: badgePill.height / 2,
-                paints: false, id: "badge", joins: "island", fuse: IrisStyle.fuseDeep * (1 - badgePill.reveal) })
+                paints: false, id: "badge", joins: root.feedbackCard ? "" : "island", fuse: root.feedbackCard ? 0 : IrisStyle.fuseDeep * (1 - badgePill.reveal) })
         }
         for (const satellite of [leftSatellite, rightSatellite, auxiliarySatellite]) {
             if (!satellite.visible || satellite.emerge <= 0.01) continue
@@ -1941,6 +1989,7 @@ Item {
             source: MediaArtwork.displaySource
             decodeSize: Math.ceil(68 * root.d * 2)
             circular: false
+            melt: (coverFlight.to?.melt ?? 0) * coverFlight.t
             radius: coverFlight.fromRadius + ((coverFlight.to?.radius ?? coverFlight.fromRadius) - coverFlight.fromRadius) * coverFlight.t
         }
     }
@@ -1958,20 +2007,21 @@ Item {
 
     Item {
         id: badgePill
-        readonly property bool shown: badgeTimer.running
+        readonly property bool shown: badgeTimer.running && !(root.feedbackCard && root.extensionOpen)
         property real reveal: badgePill.shown ? 1 : 0
         Behavior on reveal { NumberAnimation { duration: IrisStyle.emergeDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: IrisStyle.emergeCurve } }
         readonly property real gap: Math.round(8 * root.d)
         width: badgeRow.implicitWidth + Math.round(22 * root.d)
         height: Math.round(28 * root.d)
-        x: !root.vertical ? (root.width - width) / 2
+        readonly property var cardPosition: root.feedbackCard && badgePill.reveal > 0 ? root.feedbackPosition(width, height) : null
+        x: root.feedbackCard && cardPosition ? cardPosition.x : !root.vertical ? (root.width - width) / 2
             : root.rightEdge ? chassis.x - (width + gap) * badgePill.reveal + width * (1 - badgePill.reveal)
             : chassis.x + chassis.width - width + (width + gap) * badgePill.reveal
-        y: root.vertical ? Math.round(chassis.y + (chassis.height - height) / 2)
+        y: root.feedbackCard && cardPosition ? cardPosition.y : root.vertical ? Math.round(chassis.y + (chassis.height - height) / 2)
             : root.bottomEdge ? -(height + gap) * badgePill.reveal + height * (1 - badgePill.reveal)
             : chassis.bodyHeight - height + (height + gap) * badgePill.reveal
         z: -2
-        visible: badgePill.reveal > 0.01
+        visible: badgePill.reveal > 0.01 && (!root.feedbackCard || cardPosition !== null) && !(root.feedbackCard && extension.visible)
         // The body is the field's (a drop out of the Island that stretches into the pill); only the words live here.
         readonly property real bodyWidth: badgePill.height + (badgePill.width - badgePill.height) * badgePill.reveal
         Row {
@@ -2492,6 +2542,7 @@ Item {
                     tint: IrisStyle.identity.green
                     barHeight: 15 * root.d
                 }
+                PrivacyMarks { Layout.alignment: Qt.AlignVCenter; spelled: false; represented: "mic" }
             }
 
             // The camera on: FaceTime's green tile with the camera, the app, how long it has been on.
@@ -2524,6 +2575,7 @@ Item {
                     font.weight: IrisStyle.weight(Font.DemiBold)
                 }
                 RecordDot { Layout.alignment: Qt.AlignVCenter; color: IrisStyle.identity.green }
+                PrivacyMarks { Layout.alignment: Qt.AlignVCenter; spelled: false; represented: "camera" }
             }
 
             CompactRow {
@@ -2883,7 +2935,7 @@ Item {
                 width: root.wingCoverSize
                 height: root.wingCoverSize
                 source: root.songWings ? MediaArtwork.displaySource : ""
-                circular: Config.options?.iris?.player?.roundCover ?? false
+                circular: IrisStyle.coverRound
                 radius: circular ? width / 2 : Math.round(width * 0.2)
                 opacity: (root.songWings && root.heartShown ? (root.playing ? 1 : 0.6) : 0) * root.heartUncovered * (coverFlight.hides(wingCover) ? 0 : 1)
                 visible: opacity > 0
@@ -3035,19 +3087,22 @@ Item {
                 }
             }
 
-            IslandCompactColumn {
+            Loader {
                 id: compactColumn
+                active: root.vertical
                 opacity: root.heartUncovered
                 visible: root.vertical && root.heartShown && !root.heartPlaceholder
-                island: root
-                mode: root.compactMode
-                thickness: root.compactHeight
-                clockScale: root.clockScale
-                clockAccent: root.clockAccent
-                clockStyle: root.clockStyle
                 width: parent.width
                 height: root.zoned ? Math.round(root.heartLength) : parent.height - root.barPieceReserve
                 y: root.zoned ? Math.round(barZones.heartAlong) : root.piecesAtStart ? root.barPieceReserve : 0
+                sourceComponent: IslandCompactColumn {
+                    island: root
+                    mode: root.compactMode
+                    thickness: root.compactHeight
+                    clockScale: root.clockScale
+                    clockAccent: root.clockAccent
+                    clockStyle: root.clockStyle
+                }
             }
 
             IslandBarZones {
@@ -3223,34 +3278,39 @@ Item {
         readonly property real targetRadius: root.extensionRole === "page"
             ? IrisStyle.openedRadius(IrisStyle.barShape, IrisStyle.radiusPanel)
             : extension.carded ? root.noticeRadius : root.meltedCorner
+        readonly property var cardPosition: root.detachedFeedback && extension.presentation > 0 ? root.feedbackPosition(extension.targetWidth, extension.targetHeight) : null
         readonly property alias presentation: extensionSpring.value
         IrisSpring { id: extensionSpring; surface: "island"; to: root.extensionOpen ? 1 : 0; minimum: 0 }
         readonly property real reach: Math.round((root.vertical ? extension.targetWidth : extension.targetHeight) * extension.presentation)
         readonly property real liveWidth: Math.round(root.originWidth
             + ((root.vertical ? extension.targetHeight : extension.targetWidth) - root.originWidth) * extension.presentation)
-        x: !extension.anchoredShape ? chassis.x
+        x: root.detachedFeedback ? (extension.cardPosition?.x ?? 0) + Math.round((extension.targetWidth - width) / 2)
+            : !extension.anchoredShape ? chassis.x
             : root.pagesHang ? Math.round((root.width - extension.width) / 2)
             : root.vertical ? (root.rightEdge ? chassis.x - extension.reach : chassis.x + chassis.width)
             : root.extensionX(root.originWidth) + (root.extensionX(extension.targetWidth)
                 - root.extensionX(root.originWidth)) * extension.presentation
-        y: !extension.anchoredShape ? chassis.y
+        y: root.detachedFeedback ? (extension.cardPosition?.y ?? 0) + (extension.cardPosition?.side === "above" ? extension.targetHeight - height : Math.round((extension.targetHeight - height) / 2))
+            : !extension.anchoredShape ? chassis.y
             : root.vertical ? root.extensionY(root.originWidth) + (root.extensionY(extension.targetHeight)
                 - root.extensionY(root.originWidth)) * extension.presentation
             : root.zoned && !root.vertical && !root.fromHeart
                 ? (root.bottomEdge ? root.height - root.stripHeight - root.floatGap - extension.reach : root.stripHeight + root.floatGap)
             : root.grownPage ? (root.bottomEdge ? root.height - extension.reach : -root.grownInset)
             : root.bottomEdge ? root.height - chassis.bodyHeight - root.seam - extension.reach : chassis.bodyHeight + root.seam
-        width: !extension.anchoredShape ? chassis.width : root.vertical ? extension.reach : extension.liveWidth
-        height: !extension.anchoredShape ? chassis.height : root.vertical ? extension.liveWidth : extension.reach + root.grownInset
-        radius: root.pagesHang ? IrisStyle.corner(extension.targetRadius)
+        width: root.detachedFeedback ? Math.round(Math.min(extension.targetWidth, root.compactHeight + (extension.targetWidth - root.compactHeight) * extension.presentation))
+            : !extension.anchoredShape ? chassis.width : root.vertical ? extension.reach : extension.liveWidth
+        height: root.detachedFeedback ? Math.round(extension.targetHeight * extension.presentation)
+            : !extension.anchoredShape ? chassis.height : root.vertical ? extension.liveWidth : extension.reach + root.grownInset
+        radius: root.detachedFeedback ? Math.min(height / 2, IrisStyle.corner(extension.targetRadius)) : root.pagesHang ? IrisStyle.corner(extension.targetRadius)
             : extension.anchoredShape
             ? root.originWidth / 2 + (extension.targetRadius - root.originWidth / 2) * extension.presentation
             : chassis.radius
         color: IrisStyle.bodyClip
-        readonly property bool anchoredShape: (root.anchored || root.pagesHang) && !(root.inlinePages && root.extensionRole === "page")
+        readonly property bool anchoredShape: root.detachedFeedback || (root.anchored || root.pagesHang) && !(root.inlinePages && root.extensionRole === "page")
         HoverHandler { id: extensionHover }
         WheelHandler {
-            enabled: root.expanded
+            enabled: root.expanded && !root.dashboardMode
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: event => root.wheelPages(event, false)
         }
@@ -3258,7 +3318,7 @@ Item {
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onActiveChanged: if (active && root.expanded) root.pinned = true
         }
-        visible: extension.anchoredShape ? extension.presentation > 0
+        visible: root.detachedFeedback ? extension.presentation > 0 && extension.cardPosition !== null : extension.anchoredShape ? extension.presentation > 0
             : (details.opacity > 0 || artBackdrop.opacity > 0)
 
         Loader {
@@ -3301,7 +3361,7 @@ Item {
             // Keep only the built-in clock page ready on the focused island. At rest it is invisible
             // and disabled. A new interaction still gets the normal eight-second cache for other pages.
             readonly property bool keepClock: GlobalStates.deferredPanelsReady && !GlobalStates.screenLocked
-                && root.focusedOutput && root.visible && !root.suppressed && !root.editingDesktop
+                && !root.dashboardMode && root.focusedOutput && root.visible && !root.suppressed && !root.editingDesktop
                 && IrisStyle.cluster && root.layout === "island" && root.design === "halo"
                 && root.tapPage === "desktop" && IrisDesign.skin("islandDesktop").length === 0
             active: root.expanded || details.opacity > 0.004 || details.warm || details.keepClock
@@ -3335,7 +3395,7 @@ Item {
             }
             onActiveChanged: { if (!active) root.page = "" }
             readonly property real presentation: extension.anchoredShape ? extension.presentation : chassis.presentation
-            opacity: (root.anchored && root.extensionRole !== "page" ? 0 : 1) * IrisStyle.recompose * (IrisStyle.revealDrops
+            opacity: (extension.anchoredShape && root.extensionRole !== "page" ? 0 : 1) * IrisStyle.recompose * (IrisStyle.revealDrops
                 ? IrisStyle.ramp(details.presentation, IrisStyle.dropRise, IrisStyle.dropSpan)
                 : IrisStyle.contentAt(details.presentation))
             scale: IrisStyle.revealInflates
@@ -3351,7 +3411,7 @@ Item {
             sourceComponent: GridLayout {
                 id: expandedContent
                 columns: 1
-                rowSpacing: 14 * root.d
+                rowSpacing: (root.dashboardMode ? 12 : 14) * root.d
 
                 component Page: ColumnLayout {
                     id: pageItem
@@ -3361,21 +3421,24 @@ Item {
                     readonly property bool resident: pageItem.current || pageItem.opacity > 0.004
                         || root.pageIntent === pageItem.name
                     readonly property bool switching: root.visualExpanded && details.opacity >= 1
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: root.dashboardMode && name !== "desktop" ? Math.max(0, Math.min(pageViewport.width - 2 * root.padding, 660 * root.d)) : parent.width
+                    y: root.dashboardMode && name !== "desktop" ? Math.max(root.padding, Math.round((pageViewport.height - implicitHeight) / 2)) : 0
                     opacity: pageItem.current ? 1 : 0
-                    scale: pageItem.current || pageItem.bleeds ? 1 : 0.97
+                    scale: root.dashboardMode || pageItem.current || pageItem.bleeds ? 1 : 0.97
                     transformOrigin: root.bottomEdge ? Item.Bottom : Item.Top
-                    visible: opacity > 0
+                    // In the fixed dashboard viewport the outgoing text must
+                    // not paint over the next destination. Fade the incoming
+                    // page only; ordinary Pages keep their existing morph.
+                    visible: opacity > 0 && (!root.dashboardMode || pageItem.current)
                     enabled: pageItem.current
                     Behavior on opacity {
                         id: pageFade
-                        enabled: pageItem.switching
+                        enabled: pageItem.switching && (!root.dashboardMode || pageItem.current)
                         SequentialAnimation {
-                            PauseAnimation { duration: pageFade.targetValue > 0 ? IrisStyle.duration(50) : 0 }
+                            PauseAnimation { duration: !root.dashboardMode && pageFade.targetValue > 0 ? IrisStyle.duration(50) : 0 }
                             NumberAnimation {
-                                duration: IrisStyle.duration(pageFade.targetValue > 0 ? 170 : 80)
+                                duration: IrisStyle.duration(root.dashboardMode ? 120 : pageFade.targetValue > 0 ? 170 : 80)
                                 easing.type: IrisStyle.feedbackEasing
                             }
                         }
@@ -3390,7 +3453,7 @@ Item {
                     id: pageStack
                     Layout.row: root.bottomEdge ? 0 : 1
                     Layout.fillWidth: true
-                    implicitHeight: root.effectivePage === "controls" ? controlsPage.implicitHeight
+                    readonly property real naturalHeight: root.effectivePage === "controls" ? controlsPage.implicitHeight
                         : root.effectivePage === "media" ? mediaPage.implicitHeight
                         : root.effectivePage === "activity" ? activityPage.implicitHeight
                         : root.effectivePage === "tray" ? trayPage.implicitHeight
@@ -3398,6 +3461,54 @@ Item {
                         : root.effectivePage === "shelf" ? shelfPage.implicitHeight
                         : root.cardPages.includes(root.effectivePage) ? cardPage.implicitHeight
                         : desktopPage.implicitHeight
+                    readonly property real contentNatural: pageStack.naturalHeight + (root.effectivePage === "desktop" ? 0 : 2 * root.padding)
+                    readonly property real room: Math.max(140 * root.d, root.openRoom - 2 * root.padding - expandedContent.rowSpacing
+                        - (dashboardNav.visible ? dashboardNav.height : 0) - (designNav.visible ? designNav.height : 0)
+                        - (navFrame.visible ? navFrame.height : 0))
+                    readonly property bool capped: !root.dashboardMode && pageStack.naturalHeight > pageStack.room
+                    implicitHeight: root.dashboardMode ? Math.max(140 * root.d, Math.min(
+                        root.dashboardNaturalHeight > 0 ? root.dashboardNaturalHeight : pageStack.contentNatural, pageStack.room))
+                        : Math.min(pageStack.naturalHeight, pageStack.room)
+                    Binding {
+                        target: root
+                        property: "dashboardNaturalHeight"
+                        when: root.dashboardMode && root.effectivePage === "desktop" && desktopPage.implicitHeight > 0
+                        value: desktopPage.implicitHeight
+                        restoreMode: Binding.RestoreNone
+                    }
+                    Flickable {
+                        id: pageViewport
+                        objectName: "islandDashboardViewport"
+                        anchors.fill: parent
+                        contentWidth: width
+                        contentHeight: root.dashboardMode ? Math.max(height, pageStack.contentNatural)
+                            : pageStack.capped ? pageStack.naturalHeight : height
+                        interactive: (root.dashboardMode || pageStack.capped) && contentHeight > height
+                        boundsBehavior: Flickable.StopAtBounds
+                        flickableDirection: Flickable.VerticalFlick
+                        clip: root.dashboardMode || pageStack.capped
+                        layer.enabled: pageStack.capped && pageEdge.active
+                        layer.effect: MultiEffect {
+                            maskEnabled: true
+                            maskSource: pageEdge.mask
+                            maskThresholdMin: 0.5
+                            maskSpreadAtMin: 1
+                        }
+                        IrisScrollFeel {}
+                        ScrollBar.vertical: IrisScrollBar {
+                            parent: pageStack
+                            anchors.top: pageViewport.top
+                            anchors.bottom: pageViewport.bottom
+                            anchors.left: pageViewport.right
+                            anchors.leftMargin: Math.round((root.padding - width) / 2)
+                            showWhileActive: true
+                            showAtRest: true
+                            visible: root.dashboardMode || pageStack.capped
+                        }
+                        Connections {
+                            target: root
+                            function onEffectivePageChanged(): void { pageViewport.cancelFlick(); pageViewport.contentY = 0 }
+                        }
 
                     Page {
                         id: shelfPage
@@ -3424,8 +3535,9 @@ Item {
                             sourceComponent: Flickable {
                                 id: trayView
                                 width: trayLoader.width
-                                implicitHeight: Math.min(300 * root.d, trayContent.implicitHeight)
+                                implicitHeight: root.dashboardMode ? trayContent.implicitHeight : Math.min(300 * root.d, trayContent.implicitHeight)
                                 contentHeight: trayContent.implicitHeight
+                                interactive: !root.dashboardMode && contentHeight > height
                                 clip: true
                                 IrisTray { id: trayContent; width: parent.width; bottomEdge: root.bottomEdge; items: root.trayItems }
                             }
@@ -3434,7 +3546,19 @@ Item {
                     // Weather, Calendar and Vitals: the bubble's card, grown inside the Island.
                     Page {
                         id: cardPage
-                        name: root.cardPages.includes(root.effectivePage) ? root.effectivePage : root.cardPages[0]
+                        // Retain the last real card while leaving it. Falling
+                        // back to Weather during the exit rebuilt and painted a
+                        // different card underneath the incoming page.
+                        property string cardName: root.cardPages[0]
+                        name: cardName
+                        Component.onCompleted: if (root.cardPages.includes(root.effectivePage)) cardName = root.effectivePage
+                        Connections {
+                            target: root
+                            function onEffectivePageChanged(): void {
+                                if (root.cardPages.includes(root.effectivePage))
+                                    cardPage.cardName = root.effectivePage
+                            }
+                        }
                         Loader {
                             id: cardLoader
                             Layout.fillWidth: true
@@ -3443,7 +3567,8 @@ Item {
                             asynchronous: !cardPage.current
                             sourceComponent: Flickable {
                                 width: cardLoader.width
-                                implicitHeight: Math.min(Math.round(520 * root.d), cardContent.implicitHeight)
+                                implicitHeight: root.dashboardMode ? cardContent.implicitHeight : Math.min(Math.round(520 * root.d), cardContent.implicitHeight)
+                                interactive: !root.dashboardMode && contentHeight > height
                                 contentHeight: cardContent.implicitHeight
                                 clip: true
                                 IrisCardContent {
@@ -3454,6 +3579,8 @@ Item {
                                     contentActive: cardPage.current && root.visualExpanded
                                     bodyRadius: chassis.openRadius
                                     bodyInset: root.padding
+                                    initialCalendarDate: root.dashboardMode ? root.dashboardSelectedDate : DateTime.clock.date
+                                    onCalendarDateSelected: value => { if (root.dashboardMode) root.dashboardSelectedDate = value }
                                     onNavigate: root.expanded = false
                                 }
                             }
@@ -3553,10 +3680,14 @@ Item {
                             asynchronous: !desktopPage.current || (details.keepClock && !root.expanded)
                             // A Design may print the page its own way (`islandDesktop`, on the same blocks in the same
                             // order); while the blocks are being arranged the engine's page stands in to be arranged.
-                            readonly property string designUrl: root.studio ? "" : root.skinOf(IrisDesign.skin("islandDesktop"), "Desktop.qml")
+                            readonly property string designUrl: root.studio || root.dashboardMode ? "" : root.skinOf(IrisDesign.skin("islandDesktop"), "Desktop.qml")
                             source: desktopLoader.designUrl
-                            sourceComponent: desktopLoader.designUrl.length > 0 ? null : engineDesktopPage
+                            sourceComponent: desktopLoader.designUrl.length > 0 ? null : root.dashboardMode ? dashboardPage : engineDesktopPage
                             onLoaded: if (desktopLoader.designUrl.length > 0) item.island = root
+                        }
+                        Component {
+                            id: dashboardPage
+                            IslandDashboard { width: desktopLoader.width; island: root; bodyRadius: chassis.openRadius; bodyInset: root.padding }
                         }
                         Component {
                             id: engineDesktopPage
@@ -3565,9 +3696,18 @@ Item {
                                 island: root
                                 bodyRadius: chassis.openRadius
                                 bodyInset: root.padding
-                                navOffset: (root.navUrl.length > 0 ? designNav.height : navFrame.height) + expandedContent.rowSpacing
+                                navOffset: (root.dashboardMode ? dashboardNav.height : root.navUrl.length > 0 ? designNav.height : navFrame.height) + expandedContent.rowSpacing
                             }
                         }
+                    }
+                    }
+                    IrisScrollEdge {
+                        id: pageEdge
+                        flick: pageViewport
+                        anchors.fill: pageViewport
+                        visible: pageStack.capped
+                        reach: Math.round(28 * root.d)
+                        blurs: false
                     }
                 }
 
@@ -3575,17 +3715,27 @@ Item {
                     id: designNav
                     Layout.row: root.bottomEdge ? 1 : 0
                     Layout.fillWidth: true
-                    active: root.navUrl.length > 0
+                    active: !root.dashboardMode && root.navUrl.length > 0
                     visible: designNav.active
                     source: root.navUrl
                     onLoaded: item.island = root
+                }
+
+                Loader {
+                    id: dashboardNav
+                    Layout.row: root.bottomEdge ? 1 : 0
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: item?.implicitHeight ?? 0
+                    active: root.dashboardMode
+                    visible: active
+                    sourceComponent: IslandDashboardNav { island: root }
                 }
 
                 IrisControlPlate {
                     id: navFrame
                     Layout.row: root.bottomEdge ? 1 : 0
                     Layout.alignment: Qt.AlignHCenter
-                    visible: root.navUrl.length === 0
+                    visible: !root.dashboardMode && root.navUrl.length === 0
                     material: root.pagePlate
 
                     RowLayout {
