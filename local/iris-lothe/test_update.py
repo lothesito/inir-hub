@@ -26,13 +26,13 @@ with tempfile.TemporaryDirectory() as tmp:
     root.mkdir(parents=True)
     for p in [*base.glob('*.patch'), base/'overlay.py', base/'test_gallery.py', base/'test_idle.py', base/'test_glass.py',
               base/'test_blur.py', base/'test_controls.py', base/'test_open.py', base/'test_icons.py', base/'test_vitals.py',
-              base/'test_workspaces.py']:
+              base/'test_workspaces.py', base/'test_dock.py']:
         shutil.copy(p, root)
     for name in ['edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml',
                  'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml',
                  'field/IrisField.qml', 'field/IrisGlassSource.qml', 'widgets/IrisWidgetFace.qml',
                  'control/IrisQuickPanel.qml', 'control/IrisControlGrid.qml', 'pieces/IrisPieces.qml',
-                 'edit/IrisThemeStage.qml', 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml']:
+                 'edit/IrisThemeStage.qml', 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml', 'dock/IrisDock.qml']:
         stock = subprocess.check_output(['/usr/bin/git', 'show', 'edfd44bcd7a6761308c28aaae3155e9fa5177c11:families/iris/'+name], cwd=repo)
         dest = home/'stock'/name
         dest.parent.mkdir(parents=True, exist_ok=True)

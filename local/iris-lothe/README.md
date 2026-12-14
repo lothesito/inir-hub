@@ -73,6 +73,7 @@ python3 test_open.py
 python3 test_icons.py
 python3 test_vitals.py
 python3 test_workspaces.py
+python3 test_dock.py
 python3 test_overlay.py
 python3 test_update.py
 ```
@@ -177,3 +178,11 @@ La precarga del reloj y los tiempos de animación se mantienen.
 
 `python3 test_workspaces.py` usa Quickshell sin pantalla. Comprueba la identidad de las tarjetas y los iconos al cambiar de ventana.
 También prueba el orden, el traslado y el cierre de ventanas, así como los espacios vacíos. La prueba simula los datos de Niri y Jay.
+
+### Indicadores del dock oculto
+
+En iRiS 2.33.177, `120-dock.patch` actualiza el ancho y el color de cada indicador sin animarlos cuando el dock queda oculto.
+Las alertas vuelven a pulsar al mostrarlo. El dock conserva las animaciones mientras entra y sale de la pantalla.
+
+`python3 test_dock.py` prueba la cuadrícula de indicadores en Quickshell sin pantalla.
+Simula dos ventanas del mismo programa y comprueba el foco, las alertas, la minimización y la orientación vertical.
