@@ -44,7 +44,7 @@ def snapshot(path):
 
 def patch(stage):
     for file in ('10-geometry.patch', '20-cards.patch', '30-clock.patch', '40-idle.patch', '50-glass.patch',
-                 '60-blur.patch', '70-controls.patch'):
+                 '60-blur.patch', '70-controls.patch', '80-clock-open.patch'):
         cmd = ['git', 'apply', '--no-index', '-p3']
         def fits(*options):
             return subprocess.run([*cmd, '--check', *options, BASE / file],
@@ -131,7 +131,7 @@ def run(mode):
                 return
             subprocess.run([sys.executable, BASE / 'test_gallery.py', stage / 'edit'], check=True, timeout=10,
                            env={**os.environ, 'TMPDIR':tmp})
-            for test in ('test_idle.py', 'test_glass.py', 'test_blur.py', 'test_controls.py'):
+            for test in ('test_idle.py', 'test_glass.py', 'test_blur.py', 'test_controls.py', 'test_open.py'):
                 subprocess.run([sys.executable, BASE / test, stage], check=True, timeout=10,
                                env={**os.environ, 'TMPDIR':tmp})
             if mode == 'check':
