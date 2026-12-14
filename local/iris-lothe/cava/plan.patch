@@ -1,0 +1,18 @@
+--- a/cavacore.c
++++ b/cavacore.c
+@@ -94,10 +94,11 @@
+     p->frame_skip = 1;
+     p->noise_reduction = noise_reduction;
+
+-    int fftw_flag = FFTW_MEASURE;
+-#ifdef __ANDROID__
+-    fftw_flag = FFTW_ESTIMATE;
+-#endif
++    // Reuse the local plans for desktop audio. Estimate other sizes without benchmarking on startup.
++    fftw_import_wisdom_from_string(
++#include "iris-plan.h"
++    );
++    int fftw_flag = FFTW_ESTIMATE;
+
+     p->FFTbassbufferSize = fft_buffer_size * 2;
+     p->FFTbufferSize = fft_buffer_size;

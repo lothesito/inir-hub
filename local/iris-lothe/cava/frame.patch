@@ -1,0 +1,42 @@
+--- a/output/raw.c
++++ b/output/raw.c
+@@ -4,6 +4,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #ifndef _WIN32
++#include <errno.h>
+ #include <unistd.h>
+
+ int print_raw_out(int bars_count, int fd, int is_binary, int bit_format, int ascii_range,
+@@ -14,6 +15,31 @@
+ int print_raw_out(int bars_count, HANDLE hFile, int is_binary, int bit_format, int ascii_range,
+                   char bar_delim, char frame_delim, int const f[]) {
+ #endif
++#ifndef _WIN32
++    // iNiR reads newline-delimited frames from stdout. Keep other output modes unchanged.
++    if (!is_binary && fd == STDOUT_FILENO && bars_count >= 0 && bars_count <= 320) {
++        // At most 11 bytes for a signed int and one separator per bar, then the frame delimiter.
++        char frame[320 * 12 + 1];
++        size_t length = 0;
++        for (int i = 0; i < bars_count; ++i) {
++            const int value = f[i] > ascii_range ? ascii_range : f[i];
++            int n = snprintf(frame + length, sizeof frame - length, "%d%c", value, bar_delim);
++            if (n < 0 || (size_t)n >= sizeof frame - length)
++                return -2;
++            length += (size_t)n;
++        }
++        frame[length++] = frame_delim;
++        for (size_t sent = 0; sent < length;) {
++            ssize_t n = write(fd, frame + sent, length - sent);
++            if (n < 0 && errno == EINTR)
++                continue;
++            if (n <= 0)
++                return -2;
++            sent += (size_t)n;
++        }
++        return 0;
++    }
++#endif
+     int16_t buf_16;
+     int8_t buf_8;
+     if (is_binary) {

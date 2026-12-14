@@ -1,0 +1,34 @@
+#!/usr/bin/bash
+# Build only from the pinned archive. No network access or system installation.
+set -euo pipefail
+umask 077
+dir=$(dirname "$(realpath "$0")")
+archive=$(realpath -e "${1:?expected CAVA 1.0.0 source archive}")
+out=$(realpath -m "${2:?expected new staging directory}")
+[[ ! -e "$out" ]]
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+cd "$stage"
+cp -- "$archive" source.tar.gz
+echo '31b0a924272208b0d1739828fea236a7d951bb85f368d1a874b4d789503e64b5  source.tar.gz' | sha256sum -c -
+tar -xzf source.tar.gz --strip-components=1
+cmp LICENSE "$dir/LICENSE"
+cp output/raw.c stock-raw.c
+cp cavacore.c stock-core.c
+git apply --no-index "$dir/frame.patch" "$dir/plan.patch"
+# CAVA uses two forward, out-of-place real transforms for 44.1 and 48 kHz.
+fftw-wisdom -n -m rof8192 rof4096 | sed 's/^/"/;s/$/\\n"/' > iris-plan.h
+bash "$dir/check-output" stock-raw.c stock-core.c
+export CFLAGS='-O2 -march=x86-64-v3 -fstack-protector-strong -fPIE -D_FORTIFY_SOURCE=2'
+export LDFLAGS='-Wl,-z,relro,-z,now -pie'
+sh autogen.sh
+./configure --disable-output-sdl --disable-output-ncurses --disable-input-alsa \
+    --disable-input-jack --disable-input-portaudio --disable-input-sndio --disable-input-oss
+grep -q -- '-DPIPEWIRE' Makefile
+grep -q -- '-DPULSE' Makefile
+make -j1 cava
+./cava -v
+mkdir -- "$out"
+install -m 700 cava "$dir/run" "$out/"
+install -m 600 LICENSE "$out/"
+sha256sum cava > "$out/cava.sha256"

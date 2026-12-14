@@ -30,9 +30,9 @@ with tempfile.TemporaryDirectory() as tmp:
     have_sensors = all((official/name).is_file() and digest((official/name).read_bytes()) == original
                        for name, (original, _) in HASHES.items())
     if have_sensors:
-        (runtime/'services').mkdir()
         (runtime/'.inir-manifest').write_text(''.join(f'{name}:{pair[0]}\n' for name, pair in HASHES.items()))
         for name in HASHES:
+            (runtime/name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(official/name, runtime/name)
         shutil.copytree(runtime/'services', home/'stock-services')
     else:
@@ -181,6 +181,8 @@ rm -f "$HOME/pending"
         assert local.read_text() == '// user edit'
         gpu = 'services/ResourceUsage.qml'
         assert digest((runtime/gpu).read_bytes()) == HASHES[gpu][1]
+        cava = 'services/deferred/CavaService.qml'
+        assert digest((runtime/cava).read_bytes()) == HASHES[cava][1]
         overlay('restore-sensors')
         assert local.read_text() == '// user edit'
         shutil.copyfile(official/'services/Privacy.qml', local)

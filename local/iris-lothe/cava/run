@@ -1,0 +1,10 @@
+#!/bin/sh
+# Keep the user's PATH and prefer the distro package as soon as its build changes.
+dir=${0%/*}
+known=e8b30d818bb2a3c03c3d0ae9019ba7e4bdc77700798e74490079b688c8b50f59
+if [ "$(command -v cava)" = /usr/bin/cava ] && [ -x "$dir/cava" ] &&
+   [ "$(sha256sum /usr/bin/cava 2>/dev/null)" = "$known  /usr/bin/cava" ] &&
+   (cd "$dir" && sha256sum --check --status cava.sha256 && ./cava -v) >/dev/null 2>&1; then
+    exec "$dir/cava" "$@"
+fi
+exec cava "$@"
