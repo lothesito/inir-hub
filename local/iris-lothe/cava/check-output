@@ -1,0 +1,12 @@
+#!/usr/bin/bash
+set -euo pipefail
+# Run from the extracted source tree. Interpose only in the test executable.
+dir=$(dirname "$(realpath "$0")")
+cc -O2 -Dwrite=capture -Dprint_raw_out=original -Ioutput -x c -c "$1" -o baseline.o
+cc -O2 -Dwrite=capture -c output/raw.c -o candidate.o
+cc -O2 -I. "$dir/test-output.c" baseline.o candidate.o -lm -o check-frames
+./check-frames
+cc -O2 -Dcava_init=measured_init -Dcava_execute=old_execute -Dcava_destroy=old_destroy \
+    -I. -c "$2" -o measured.o
+cc -O2 -I. "$dir/test-spectrum.c" measured.o cavacore.c -lfftw3 -lm -o check-spectrum
+./check-spectrum

@@ -220,3 +220,28 @@ Omite las versiones desconocidas y las ediciones locales. El estado 0 admite esa
 El temporizador restaura los originales antes de ejecutar el instalador oficial. Si este falla, intenta recuperar los ajustes compatibles.
 El repositorio oficial y el manifiesto quedan intactos. Para una actualización manual, ejecuta primero
 `python3 ~/.local/share/iris-lothe/overlay.py restore-sensors`. El próximo inicio vuelve a aplicar los cambios compatibles.
+
+### Visualizador de audio
+
+El parche opcional `160-cava.patch` elige una copia privada de CAVA para iNiR 3.2.1.
+Mantiene la selección de salida, las aplicaciones bloqueadas, los canales, la frecuencia y las barras.
+El cierre del último visualizador conserva la espera de 800 ms. La salida ASCII agrupa en una escritura hasta 320 barras.
+El programa prepara los cálculos de audio habituales al compilar. Para otros tamaños usa la estimación de FFTW.
+
+La compilación local requiere Linux x86-64-v3, GCC, Autotools, Git, pkg-config, FFTW con `fftw-wisdom`, iniparser, PipeWire y PulseAudio.
+Usa el [archivo de CAVA 1.0.0](https://codeload.github.com/karlstav/cava/tar.gz/15f89867908fa66baaaec8d4b9a2d684a329a0fb).
+Desde este directorio, elige una carpeta de destino nueva. El script comprueba el archivo y prueba la salida y el espectro.
+
+```sh
+cava/build /ruta/cava.tar.gz ~/.local/share/iris-lothe/cava
+python3 -B test_cava.py
+```
+
+El segundo comando requiere el servicio instalado. Simula los cambios de visibilidad y de filtros sin capturar sonido.
+El repositorio conserva los parches y la licencia. Cada equipo genera su propio ejecutable.
+El inicio y el temporizador no descargan ni compilan CAVA.
+
+El lanzador comprueba la huella de `/usr/bin/cava` de CachyOS 1.0.0-2.1 y la de la copia privada.
+Si cambia el paquete, se antepone otro programa en `PATH` o falla la comprobación, el próximo inicio usa el CAVA del sistema.
+Para desactivar solo esta mejora, cambia el nombre de `~/.local/share/iris-lothe/cava/run`.
+Antes de admitir otra versión, valida de nuevo el código de CAVA y las pruebas. Si cambia el servicio oficial, el instalador omite su parche.

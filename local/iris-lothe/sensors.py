@@ -1,4 +1,4 @@
-"""Optional performance patches for the two known iNiR services, separate from the Hub."""
+"""Optional performance patches for known iNiR services, separate from the Hub."""
 from datetime import datetime
 from pathlib import Path
 import hashlib
@@ -15,6 +15,9 @@ HASHES = {
     'services/ResourceUsage.qml': (
         '99faf02798a60b206414dc93891c5c4337fec95615109ddec88fd207fb9fb23f',
         '007ffa6933b58f56bd8803be16f58498474faf5c3980e0fc28831d71d53896de'),
+    'services/deferred/CavaService.qml': (
+        'e5b18e6a26ad57d194527d011dbe9187c06e758cde138df2f7e3a25320d953e4',
+        '0add685567bb5990d6c7bf43cbe77d533deb8a36fa5309f2a4e89b5621cd40da'),
 }
 
 
@@ -45,14 +48,14 @@ def sync(mode, atomic):
 
     with tempfile.TemporaryDirectory() as folder:
         stage = Path(folder)
-        (stage / 'services').mkdir()
         cmd = ['git', 'apply', '--no-index']
         if mode == 'restore':
             cmd.append('--reverse')
         for name, (before, _) in changes.items():
+            (stage / name).parent.mkdir(parents=True, exist_ok=True)
             (stage / name).write_bytes(before)
             cmd.append('--include=' + name)
-        subprocess.run([*cmd, BASE / '150-sensors.patch'], cwd=stage, check=True)
+        subprocess.run([*cmd, BASE / '150-sensors.patch', BASE / '160-cava.patch'], cwd=stage, check=True)
         after = {name: (stage / name).read_bytes() for name in changes}
 
     for name, (_, target) in changes.items():
@@ -62,11 +65,12 @@ def sync(mode, atomic):
         return 0
     now = datetime.now()
     backup = Path.home() / 'work/_backups' / now.strftime('%Y-%m/iris-lothe/sensors-%Y%m%d-%H%M%S-%f')
-    (backup / 'services').mkdir(parents=True, mode=0o700)
+    backup.mkdir(parents=True, mode=0o700)
     done = []
     try:
         for name, (before, _) in changes.items():
             path = ROOT / name
+            (backup / name).parent.mkdir(parents=True, exist_ok=True)
             (backup / name).write_bytes(before)
             if path.resolve() != path or path.read_bytes() != before:
                 raise RuntimeError('Cambió el servicio ' + name)
@@ -80,5 +84,5 @@ def sync(mode, atomic):
             if path.resolve() == path and path.read_bytes() == after[name]:
                 atomic(path, changes[name][0])
         raise
-    print('Copia anterior de los sensores en', backup)
+    print('Copia anterior de los servicios en', backup)
     return 0
