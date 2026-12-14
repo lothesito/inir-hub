@@ -134,3 +134,11 @@ El centro de control y las otras páginas conservan su plazo de ocho segundos tr
 
 `python3 test_open.py` comprueba la selección del reloj con música, los cambios de pantalla, el bloqueo y el vencimiento del plazo.
 El instalador repite la prueba en cada actualización que cambia los archivos.
+
+## Iconos al cambiar de ventana
+
+El parche `90-icons.patch` evita que el dock y el buscador repitan la misma búsqueda de iconos al cambiar el foco.
+iRiS sigue dando prioridad al icono que declara cada aplicación. Si falta, guarda el resultado de la búsqueda alternativa.
+Conserva hasta 64 resultados en memoria. Los descarta cuando cambia el catálogo de aplicaciones, la configuración de búsqueda o el tema de iconos.
+
+La primera búsqueda de una aplicación desconocida aún puede tardar. `python3 test_icons.py` comprueba la reutilización, los cambios de catálogo y tema, y el límite de memoria.
