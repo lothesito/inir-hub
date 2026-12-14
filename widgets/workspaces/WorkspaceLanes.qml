@@ -93,7 +93,25 @@ Item {
 
     function iconOf(app: string): string {
         const entry = AppSearch.lookupDesktopEntry(app)
-        return IconThemeService.smartIconName(entry?.icon || AppSearch.guessIcon(app), app)
+        if (entry?.icon) return IconThemeService.smartIconName(entry.icon, app)
+        // A focus change rebuilds the rows. Reuse guesses, including missing icons,
+        // across rows without depending on any one desktop family's private services.
+        const cache = root.iconGuesses
+        if (cache.has(app)) return cache.get(app)
+        const guess = AppSearch.guessIcon(app)
+        // smartIconName retries the whole search when handed an empty guess.
+        const icon = guess ? IconThemeService.smartIconName(guess, app) : "application-x-executable"
+        if (cache.size >= 64) cache.delete(cache.keys().next().value)
+        cache.set(app, icon)
+        return icon
+    }
+    readonly property var iconGuesses: {
+        void AppSearch.preppedIcons
+        void AppSearch.sloppySearch
+        void AppSearch.scoreThreshold
+        void IconThemeService.currentTheme
+        void IconThemeService.dockTheme
+        return new Map()
     }
 
     Column {
@@ -223,7 +241,7 @@ Item {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         Accessible.role: Accessible.Button
-                                        Accessible.name: AppSearch.appName(tile.modelData.app)
+                                        Accessible.name: word.text
                                         onClicked: NiriService.focusWindow(tile.modelData.id)
                                     }
                                 }

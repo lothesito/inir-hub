@@ -143,3 +143,37 @@ with tempfile.TemporaryDirectory() as root:
         run('restore')
         assert snapshot() == stock
         print('PASS upgrade from', len(previous), 'files on 2.33.177 / restore exact originals')
+
+    # This widget has a separate release cycle. Neither package can become the
+    # other's rollback source when the Hub replaces only one of the two.
+    widget = home/'.config/inir/widgets/workspaces/WorkspaceLanes.qml'
+    widget.parent.mkdir(parents=True)
+    original = subprocess.check_output(['git', 'show', 'edfd44bcd7a6761308c28aaae3155e9fa5177c11:widgets/workspaces/WorkspaceLanes.qml'], cwd=src)
+    patched = (src/'widgets/workspaces/WorkspaceLanes.qml').read_bytes()
+    run('apply')
+    assert not widget.exists()
+    widget.write_bytes(original)
+    run('status', False)
+    run('apply')
+    assert widget.read_bytes() == patched and snapshot() == expected
+    run('status')
+    widget.write_bytes(original + b'\n// new widget release\n')
+    run('restore', False)
+    run('apply')
+    assert widget.read_bytes() == patched + b'\n// new widget release\n'
+    run('restore')
+    assert snapshot() == stock and widget.read_bytes() == original + b'\n// new widget release\n'
+    run('apply')
+    deploy(stock)
+    run('apply')
+    run('restore')
+    assert snapshot() == stock and widget.read_bytes() == original + b'\n// new widget release\n'
+    print('PASS optional widget / independent replacements / exact originals for both')
+    widget.write_bytes(b'// incompatible upstream version')
+    run('apply', False)
+    assert snapshot() == stock and widget.read_bytes() == b'// incompatible upstream version'
+    widget.unlink()
+    widget.symlink_to(plugin/names[0])
+    run('apply', False)
+    assert snapshot() == stock
+    print('PASS incompatible widget / symlink leaves both packages untouched')

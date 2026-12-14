@@ -23,6 +23,9 @@ FILES = ('edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml',
 STAGE = 'edit/IrisThemeStage.qml'
 if (PLUGIN / STAGE).is_file():
     FILES += (STAGE, 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml', 'dock/IrisDock.qml', 'bar/IrisBar.qml')
+# The optional desktop widget is a separate Hub package, outside the family.
+LANES = 'workspaces/WorkspaceLanes.qml'
+WIDGET = HOME / '.config/inir/widgets' / LANES
 RECORD = STATE / 'current.json'
 
 
@@ -42,8 +45,23 @@ def atomic(path, data):
         tmp.unlink(missing_ok=True)
 
 
-def snapshot(path):
-    return {name: (path / name).read_bytes() for name in FILES}
+def snapshot(path, names=FILES):
+    return {name: (path / name).read_bytes() for name in names}
+
+
+def installed():
+    if LINK.resolve() != PLUGIN:
+        raise RuntimeError('iRiS usa otra instalación. Se conserva intacta.')
+    paths = {name: PLUGIN / name for name in FILES}
+    if WIDGET.is_file():
+        paths[LANES] = WIDGET
+    if any(path.resolve() != path for path in paths.values()):
+        raise RuntimeError('Los archivos son enlaces. Se conservan intactos.')
+    return paths
+
+
+def read_files(paths):
+    return {name: path.read_bytes() for name, path in paths.items()}
 
 
 def patch(stage):
@@ -56,8 +74,10 @@ def patch(stage):
         patches = ('10-geometry.patch', '20-cards.patch', '30-clock.patch', '40-idle.patch',
                    '50-glass.patch', '60-blur.patch', '70-controls.patch', '80-clock-open.patch',
                    '90-icons.patch')
+    if (stage / LANES).is_file():
+        patches += ('140-lanes.patch',)
     for file in patches:
-        cmd = ['git', 'apply', '--no-index', '-p3']
+        cmd = ['git', 'apply', '--no-index', '-p2' if file == '140-lanes.patch' else '-p3']
         def fits(*options):
             return subprocess.run([*cmd, '--check', *options, BASE / file],
                                   cwd=stage, stderr=subprocess.PIPE).returncode == 0
@@ -69,34 +89,34 @@ def patch(stage):
         subprocess.run([*cmd, BASE / file], cwd=stage, check=True)
 
 
-def install(source, target, before, after, restore=False, previous=None):
+def install(paths, before, after, restore=False, previous=None):
     stamp = date.today().strftime('%Y-%m')
     backup = HOME / 'work/_backups' / stamp / 'iris-lothe' / datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     backup.mkdir(parents=True, mode=0o700)
-    for name in FILES:
+    for name in paths:
         (backup / name).parent.mkdir(exist_ok=True)
         (backup / name).write_bytes((previous or before)[name])
     if RECORD.is_file():
         shutil.copy2(RECORD, backup / RECORD.name)
-    if snapshot(target) != before or source.resolve() != PLUGIN:
+    if installed() != paths or read_files(paths) != before:
         raise RuntimeError('La instalación cambió durante la comprobación. Se aplaza el ajuste.')
     done = []
     try:
-        for name in (reversed(FILES) if restore else FILES):
+        for name in (reversed(paths) if restore else paths):
             if before[name] != after[name]:
-                atomic(target / name, after[name])
+                atomic(paths[name], after[name])
                 done.append(name)
-        if snapshot(target) != after:
+        if installed() != paths or read_files(paths) != after:
             raise RuntimeError('No se pudo verificar la copia instalada.')
         if restore:
             RECORD.unlink(missing_ok=True)
         else:
             atomic(RECORD, json.dumps(dict(backup=str(backup), files={
-                name: digest(after[name]) for name in FILES})).encode())
+                name: digest(after[name]) for name in paths})).encode())
     except BaseException:
         for name in reversed(done):
-            if (target / name).read_bytes() == after[name]:
-                atomic(target / name, before[name])
+            if paths[name].read_bytes() == after[name]:
+                atomic(paths[name], before[name])
         raise
     print('Copia anterior en', backup)
 
@@ -109,36 +129,34 @@ def run(mode):
         if mode == 'apply' and (STATE / 'disabled').exists():
             print('Ajustes locales en pausa.')
             return
-        if LINK.resolve() != PLUGIN or PLUGIN.resolve() != PLUGIN:
-            raise RuntimeError('iRiS usa otra instalación. Se conserva intacta.')
-        if any((PLUGIN / name).resolve() != PLUGIN / name for name in FILES):
-            raise RuntimeError('Los archivos de iRiS son enlaces. Se conservan intactos.')
-        before = snapshot(PLUGIN)
+        paths = installed()
+        before = read_files(paths)
         saved = json.loads(RECORD.read_text()) if RECORD.is_file() else {}
+        old = saved.get('files', {})
+        hashes = {k: digest(v) for k, v in before.items()}
         if mode == 'status':
-            return 0 if saved.get('files') == {k: digest(v) for k, v in before.items()} else 3
+            return 0 if old == hashes else 3
         if mode == 'restore':
             if not saved:
                 return
-            if {k: digest(v) for k, v in before.items()} != saved['files']:
+            if hashes != old:
                 raise RuntimeError('El Hub o el usuario ya cambió los archivos. No se sobrescriben.')
-            install(LINK, PLUGIN, before, snapshot(Path(saved['backup'])), restore=True)
+            install(paths, before, snapshot(Path(saved['backup']), paths), restore=True)
             return
         with tempfile.TemporaryDirectory(dir=STATE) as tmp:
             stage = Path(tmp)
-            # An upgrade can change an existing hunk. Replay from the originals only
-            # when every previously patched file still matches our saved installation.
+            # The Hub can replace either package alone. Preserve the other package's
+            # original files, even when migrating an older family-only installation.
             previous = before.copy()
-            old = saved.get('files', {})
-            if old and set(old) <= set(FILES) and all(digest(before[k]) == v for k, v in old.items()):
-                for key in old:
-                    previous[key] = (Path(saved['backup']) / key).read_bytes()
+            for group in (old.keys() - {LANES}, old.keys() & {LANES}):
+                if group and group <= hashes.keys() and all(hashes[k] == old[k] for k in group):
+                    previous.update(snapshot(Path(saved['backup']), group))
             for name, data in previous.items():
                 (stage / name).parent.mkdir(exist_ok=True)
                 (stage / name).write_bytes(data)
             patch(stage)
-            after = snapshot(stage)
-            if before == after:
+            after = snapshot(stage, paths)
+            if before == after and old == hashes:
                 print('iRiS ya contiene los ajustes.')
                 return
             subprocess.run([sys.executable, BASE / 'test_gallery.py', stage / 'edit'], check=True, timeout=10,
@@ -149,10 +167,13 @@ def run(mode):
             for test in tests:
                 subprocess.run([sys.executable, BASE / test, stage], check=True, timeout=10,
                                env={**os.environ, 'TMPDIR':tmp})
+            if LANES in paths:
+                subprocess.run([sys.executable, BASE / 'test_icons.py', stage / LANES], check=True, timeout=10,
+                               env={**os.environ, 'TMPDIR':tmp})
             if mode == 'check':
                 print('Cambios compatibles sin instalar.')
                 return
-            install(LINK, PLUGIN, before, after, previous=previous)
+            install(paths, before, after, previous=previous)
             print('Ajustes de iRiS instalados.')
 
 
