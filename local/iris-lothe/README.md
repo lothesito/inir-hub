@@ -99,6 +99,16 @@ En iRiS 2.33.177, el parche `170-playback.patch` reutiliza el límite de cada ba
 Compara los niveles durante ese mismo recorrido y conserva el objetivo si nada cambia.
 El visualizador de la isla y el de la burbuja lateral comparten este cálculo.
 
+El parche `180-camera.patch` ajusta el paso entre el reloj y la cámara en iRiS 2.33.177.
+Solo el punto verde de la fila de cámara toma muestras de brillo cada 16 ms. Conserva la fase y el ciclo de 1,4 segundos.
+Cuando la cámara ocupa la isla, el reloj oculto deja de reservar espacio para otro punto verde.
+La detección de cámara y los avisos visibles siguen activos.
+
+En Halo, si el reloj ya tenía su panel preparado, lo conserva hasta ocho segundos durante un aviso de cámara.
+Los botones ocultos se actualizan al acercar el puntero o al abrir el panel.
+Al interactuar, la isla sigue abriendo la actividad. La pantalla de bloqueo y el modo de pantalla completa cancelan la precarga.
+`python3 test_open.py` comprueba la reutilización, el destino del clic y el vencimiento con los controles QML de la isla y páginas simuladas.
+
 Ejecuta `python3 test_idle.py` para comprobar el reposo, la reactivación, el cambio de estilo y la condición de carga de la capa auxiliar. La prueba usa los dos componentes QML reales, con una fuente de audio y una capa de ventana simuladas. El instalador repite la prueba con los archivos de cada actualización antes de aplicarlos.
 
 Las barras, los puntos y el anillo usan las muestras de audio como reloj. Cada muestra actualiza la forma con la curva cúbica de iRiS. Si dejan de llegar cambios, un temporizador termina el movimiento y se detiene. El modo de onda conserva su trazo directo. La pantalla mantiene su frecuencia. En pantallas de alta frecuencia, el visualizador muestra menos posiciones intermedias entre muestras.

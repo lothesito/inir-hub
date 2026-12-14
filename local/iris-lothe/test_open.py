@@ -12,6 +12,10 @@ runtime = Path.home()/'.local/share/inir/runtime/current'
 island = (family/'bar/IrisIsland.qml').read_text()
 
 
+camera_cache = 'readonly property string clockTarget:' in island
+preload = 'readonly property string clockTarget:' if camera_cache else 'readonly property bool keepClock:'
+
+
 def fragment(start, end):
     pos = island.index(start)
     return island[pos:island.index(end, pos)]
@@ -44,7 +48,7 @@ Item {
     Loader {
         id: details
         opacity: 0
-''' + fragment('readonly property bool keepClock:', 'readonly property real presentation:') + '''
+''' + fragment(preload, 'readonly property real presentation:') + '''
         sourceComponent: Item {}
     }
     Loader {
@@ -93,6 +97,95 @@ Item {
     })
 }
 '''
+if camera_cache:
+    # Use the two real loader gates. A retained parent alone can still rebuild
+    # the desktop or construct an unseen activity page on every camera change.
+    app = app.replace('property string islandActivity: ""', '''
+    property bool cameraTile: false
+    property string islandActivity: cameraTile ? "camera" : ""
+    property int builds: 0
+    property int activityBuilds: 0
+    Item { id: desktopPage; property bool resident: root.effectivePage === "desktop" }
+    Item { id: activityPage; property bool resident: root.effectivePage === "activity" }
+    ''').replace('property bool hasSystemActivity: privacyLive', 'property bool hasSystemActivity: privacyLive || cameraTile')
+    app = app.replace('sourceComponent: Item {}', '''sourceComponent: Item {
+            property alias desktop: clock.item
+            property alias activity: activity.item
+            Loader {
+                id: clock
+                ''' + re.search(r'active: desktopPage.resident[^\n]+', island)[0] + '''
+                sourceComponent: Item { Component.onCompleted: ++root.builds }
+            }
+            Loader {
+                id: activity
+                ''' + re.search(r'active: activityPage.resident[^\n]+', island)[0] + '''
+                sourceComponent: Item { Component.onCompleted: ++root.activityBuilds }
+            }
+        }''', 1)
+    app = app.replace('property int builds: 0', """
+    property int builds: 0
+    property int slotsBuilt: 0
+    readonly property var navEntries: cameraTile ? [{kind: "activity"}, {kind: "desktop"}] : [{kind: "desktop"}]
+    Item {
+        Repeater {
+""" + fragment("id: navRepeater", "delegate: Item {") + """
+            delegate: Item {
+                required property var modelData
+                Component.onCompleted: ++root.slotsBuilt
+            }
+        }
+    }
+""")
+    app = app.replace('        pointerOnIsland = true', '''
+        const slots = root.slotsBuilt
+        check(slots === 1 && navRepeater.count === 1, "initial navigation")
+        const clock = details.item.desktop
+        const builds = root.builds
+        const activities = root.activityBuilds
+        for (let i = 0; i < 7; ++i) {
+            cameraTile = true
+            check(tapPage === "activity" && effectivePage === "activity", "camera target")
+            check(clockExpiry.running && clockExpiry.interval === 8000, "bounded retention")
+            check(details.parked && details.item.desktop === clock && !details.item.activity, "idle camera")
+            cameraTile = false
+            check(!clockExpiry.running && details.item.desktop === clock && effectivePage === "desktop", "clock retained")
+        }
+        check(root.slotsBuilt === slots, "no hidden navigation rebuilds")
+        check(builds === root.builds && activities === root.activityBuilds, "no rebuilds")
+        cameraTile = true
+        clockExpiry.stop()
+        clockExpiry.triggered()
+        check(!details.active && activities === root.activityBuilds, "no transient load at expiry")
+        cameraTile = false
+        cameraTile = true
+        pointerOnIsland = true
+        check(navRepeater.count === 2 && navRepeater.itemAt(0).modelData.kind === "activity", "refresh on hover")
+        cameraTile = false
+        check(navRepeater.count === 1 && navRepeater.itemAt(0).modelData.kind === "desktop", "refresh while visible")
+        cameraTile = true
+        check(!details.parked && details.item.activity && !details.item.desktop, "camera interaction")
+        expanded = true
+        check(details.item.activity && effectivePage === "activity", "camera tap")
+        pointerOnIsland = false
+        expanded = false
+        clockExpiry.stop()
+        clockExpiry.triggered()
+        pageWarmth.triggered()
+        check(!details.active, "warmth expires after interaction")
+        cameraTile = false
+        cameraTile = true
+        screenLocked = true
+        check(!details.active && !clockExpiry.running, "lock cancels grace period")
+        screenLocked = false
+        check(!details.active && !clockExpiry.running, "camera alone cannot preload")
+        cameraTile = false
+        check(details.active && details.item.desktop, "clock returns after unlock")
+        cameraTile = true
+        expanded = true
+        check(navRepeater.count === 2 && details.item.activity, "refresh on direct open")
+        cameraTile = false
+        expanded = false
+        pointerOnIsland = true''')
 if 'if (root.dashboardMode)' in island:
     app = app.replace('        custom = "other.qml"', """
         dashboardMode = true
