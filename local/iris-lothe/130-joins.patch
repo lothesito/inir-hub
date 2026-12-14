@@ -1,0 +1,33 @@
+diff --git a/families/iris/bar/IrisBar.qml b/families/iris/bar/IrisBar.qml
+index 3e74b20..7977cec 100644
+--- a/families/iris/bar/IrisBar.qml
++++ b/families/iris/bar/IrisBar.qml
+@@ -1350,16 +1350,21 @@ Scope {
+                     // Two bodies that meet the frame within reach of each other melt into one another too: joined to
+                     // the frame alone, their fillets met in a cusp along the band (a side panel under a corner plate).
+-                    const framed = shape => (Array.isArray(shape.joins) ? shape.joins : [shape.joins]).length === 1
+-                        && (Array.isArray(shape.joins) ? shape.joins[0] : shape.joins) === "frame" && !!shape.id
++                    const framed = shape => !!shape.id && (Array.isArray(shape.joins)
++                        ? shape.joins.length === 1 && shape.joins[0] === "frame" : shape.joins === "frame")
+                     const joined = island.concat(hung)
+-                    const all = joined.map(shape => {
++                    // A moving banner changes the table every frame. Only single frame joins can pair.
++                    const candidates = joined.filter(framed)
++                    const all = candidates.length < 2 ? joined : joined.map(shape => {
+                         if (!framed(shape)) return shape
+-                        let near = null, best = Infinity
+-                        for (const other of joined) {
+-                            if (other === shape || !framed(other)) continue
++                        let near = null, best = Number(shape.fuse ?? 0)
++                        for (let i = 0; i < candidates.length; i++) {
++                            const other = candidates[i]
++                            if (other === shape) continue
+                             const dx = Math.max(0, other.x - shape.x - shape.width, shape.x - other.x - other.width)
++                            if (dx >= best) continue
+                             const dy = Math.max(0, other.y - shape.y - shape.height, shape.y - other.y - other.height)
++                            if (dy >= best) continue
+                             const gap = Math.hypot(dx, dy)
+-                            if (gap < Number(shape.fuse ?? 0) && gap < best) { best = gap; near = other }
++                            if (gap < best) { best = gap; near = other }
+                         }
+                         return near ? Object.assign({}, shape, { joins: ["frame", near.id] }) : shape
