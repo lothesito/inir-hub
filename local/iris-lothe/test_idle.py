@@ -60,6 +60,19 @@ Window {
     function test(ok, name) {
         if (!ok) { console.error("FAIL", step, name); Qt.exit(1); throw new Error(name) }
     }
+    function checkBands(bars, points, ceiling, expected) {
+        viz.bars = bars
+        const audio = root.samples()
+        audio.normalizationCeiling = ceiling
+        audio.points = points
+        const face = root.signal()
+        face.refresh()
+        root.test(JSON.stringify(face.levels) === JSON.stringify(expected), "bin boundaries")
+        const prior = face.levels
+        audio.points = points.slice()
+        face.refresh()
+        root.test(face.levels === prior, "same levels keep the same target")
+    }
     function checkSettled() {
         const values = root.signal().displayed
         root.test(JSON.stringify(values) === JSON.stringify(root.signal().levels), "reaches target")
@@ -139,6 +152,11 @@ Window {
                 break
             case 11:
                 root.test(JSON.stringify(root.signal().displayed) === "[0,1]", "no animation")
+                root.checkBands(5, [], 100, [0.45,0.8,0.6,0.9,0.5])
+                root.checkBands(5, [20,80], 100, [0.2,0.2,0.2,0.8,0.8])
+                root.checkBands(3, [90,20,60,30,40,50,10], 100, [0.9,0.6,0.5])
+                root.checkBands(3, [90,20,60,30,40,50,10], 50, [1,1,1])
+                root.checkBands(2, [0,0], 0, [0,0])
                 IrisStyle.motionEnabled = true
                 viz.style = "capsules"
                 root.samples().points = [40,20]

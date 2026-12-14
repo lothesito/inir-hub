@@ -1,0 +1,60 @@
+diff --git a/families/iris/components/IrisVisualizer.qml b/families/iris/components/IrisVisualizer.qml
+index 33e296d..9e21b74 100644
+--- a/families/iris/components/IrisVisualizer.qml
++++ b/families/iris/components/IrisVisualizer.qml
+@@ -70,22 +70,33 @@ Item {
+             function refresh(): void {
+                 if (!face.listening) return
+                 const n = face.bands
+-                const out = []
+                 const pts = cava.points ?? []
++                const count = pts.length
+                 const ceiling = Math.max(1, cava.normalizationCeiling)
+-                const rest = [0.45, 0.8, 0.6, 0.9, 0.5]
+-                const per = pts.length / n
+-                for (let i = 0; i < n; i++) {
+-                    if (pts.length === 0) { out.push(rest[i % rest.length]); continue }
+-                    const from = Math.floor(i * per)
+-                    const to = Math.max(from + 1, Math.floor((i + 1) * per))
+-                    let band = 0
+-                    for (let k = from; k < to && k < pts.length; k++) band = Math.max(band, pts[k] ?? 0)
+-                    out.push(Math.min(1, band / ceiling))
++                const per = count / n
++                const prev = face.levels
++                const out = []
++                let changed = prev.length !== n
++                const rest = count ? null : [0.45, 0.8, 0.6, 0.9, 0.5]
++                // Each band starts at the previous boundary. If there are fewer
++                // bins than bands, reuse a bin without moving that boundary.
++                let from = 0
++                for (let i = 0; i < n; ++i) {
++                    const end = Math.floor((i + 1) * per)
++                    let peak = 0
++                    if (count) {
++                        const limit = end > from ? end : from + 1
++                        for (let k = from; k < limit; ++k) {
++                            const value = pts[k]
++                            if (value > peak) peak = value
++                        }
++                    }
++                    from = end
++                    const level = count ? Math.min(1, peak / ceiling) : rest[i % rest.length]
++                    if (level !== prev[i]) changed = true
++                    out[i] = level
+                 }
+-                // Unchanged bins (especially silence) should not restart animations.
+-                if (face.levels.length === n && out.every((v, i) => v === face.levels[i])) return
+-                face.levels = out
++                if (changed) face.levels = out
+             }
+
+             // Follow the audio clock, not the monitor. Retargeting a NumberAnimation on
+@@ -110,7 +121,7 @@ Item {
+                 const to = face.levels
+                 const values = []
+                 for (let i = 0; i < to.length; ++i)
+-                    values.push(from[i] + (to[i] - from[i]) * mix)
++                    values[i] = from[i] + (to[i] - from[i]) * mix
+                 face.displayed = values
+             }
+             onResponseMsChanged: {

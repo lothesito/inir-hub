@@ -95,6 +95,10 @@ Si cambias los módulos, actualiza también los parches y repite las pruebas ant
 
 El parche 40-idle evita mantener capas de animación para indicadores inmóviles. Suspende el visualizador oculto y concentra cada actualización de audio en un solo cálculo.
 
+En iRiS 2.33.177, el parche `170-playback.patch` reutiliza el límite de cada banda para calcular la siguiente.
+Compara los niveles durante ese mismo recorrido y conserva el objetivo si nada cambia.
+El visualizador de la isla y el de la burbuja lateral comparten este cálculo.
+
 Ejecuta `python3 test_idle.py` para comprobar el reposo, la reactivación, el cambio de estilo y la condición de carga de la capa auxiliar. La prueba usa los dos componentes QML reales, con una fuente de audio y una capa de ventana simuladas. El instalador repite la prueba con los archivos de cada actualización antes de aplicarlos.
 
 Las barras, los puntos y el anillo usan las muestras de audio como reloj. Cada muestra actualiza la forma con la curva cúbica de iRiS. Si dejan de llegar cambios, un temporizador termina el movimiento y se detiene. El modo de onda conserva su trazo directo. La pantalla mantiene su frecuencia. En pantallas de alta frecuencia, el visualizador muestra menos posiciones intermedias entre muestras.
