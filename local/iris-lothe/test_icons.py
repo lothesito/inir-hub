@@ -1,4 +1,4 @@
-"""Exercise the real iRiS icon resolver with a counted fallback and mutable catalog."""
+"""Exercise both installed icon resolvers with a counted fallback and mutable catalog."""
 import os
 from pathlib import Path
 import re
@@ -9,8 +9,13 @@ import tempfile
 here = Path(__file__).resolve().parent
 family = Path(sys.argv[1]) if len(sys.argv) > 1 else here.parents[1]/'families/iris'
 runtime = Path.home()/'.local/share/inir/runtime/current'
-source = (family/'pieces/IrisPieces.qml').read_text()
-resolver = source[source.index('    function appPieceId('):source.index('    function appEntry(')]
+# Run the same contracts for the independent Hub widget without importing family internals.
+if family.is_file():
+    source = family.read_text()
+    resolver = source[source.index('    function iconOf('):source.index('    Column {')].replace('function iconOf(', 'function appIcon(')
+else:
+    source = (family/'pieces/IrisPieces.qml').read_text()
+    resolver = source[source.index('    function appPieceId('):source.index('    function appEntry(')]
 app = '''import QtQuick
 Item {
     id: root
@@ -56,6 +61,11 @@ Item {
         check(visibleIcon === "resolved/web-1-light", "catalog refresh")
         theme.currentTheme = "dark"
         check(visibleIcon === "resolved/web-1-dark", "theme refresh")
+        const count = catalog.counter.calls
+        catalog.sloppySearch = true
+        theme.dockTheme = "other"
+        catalog.scoreThreshold = 0.5
+        check(visibleIcon === "resolved/web-1-dark" && catalog.counter.calls > count, "refresh on preferences")
         const calls = catalog.counter.calls
         catalog.declared = "official"
         check(visibleIcon === "resolved/official" && appIcon("other") === "resolved/official", "declared icon wins")

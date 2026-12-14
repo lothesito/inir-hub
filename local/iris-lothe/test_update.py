@@ -98,6 +98,18 @@ rm -f "$HOME/pending"
     assert (plugin/'edit/IrisThemeCard.qml').read_bytes() == (repo/'families/iris/edit/IrisThemeCard.qml').read_bytes()
     assert len((home/'installations').read_text().splitlines()) == 2
     print('PASS independent Hub reinstall / patch without running setup')
+    widget = home/'.config/inir/widgets/workspaces/WorkspaceLanes.qml'
+    widget.parent.mkdir(parents=True)
+    stock_widget = subprocess.check_output(['/usr/bin/git', 'show',
+        'edfd44bcd7a6761308c28aaae3155e9fa5177c11:widgets/workspaces/WorkspaceLanes.qml'], cwd=repo)
+    for _ in range(2):
+        widget.write_bytes(stock_widget)
+        before_reload = (home/'ipc').read_text()
+        run()
+        assert widget.read_bytes() == (repo/'widgets/workspaces/WorkspaceLanes.qml').read_bytes()
+        assert (home/'ipc').read_text()[len(before_reload):].count('ipc call dev reload') == 1
+        assert len((home/'installations').read_text().splitlines()) == 2
+    print('PASS independent workspace widget install and replacement without engine setup')
     # An unrelated review must not strand the official iRiS files without their local patches.
     (home/'held').touch()
     shutil.copytree(home/'stock', plugin, dirs_exist_ok=True)

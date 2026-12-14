@@ -26,6 +26,13 @@ Con `IrisThemeStage.qml` presente, el instalador usa los parches `177-gallery`, 
 La galería conserva la proporción nueva y comparte el tamaño de decodificación entre las tarjetas visibles.
 Otras vistas conservan su tamaño original. El nuevo panel de tipo dashboard se carga solo al abrirlo.
 
+### Widget Espacios de trabajo
+
+Si instalaste el widget, el parche `140-lanes` guarda hasta 64 resultados de búsqueda de iconos, incluidos los fallidos.
+El widget descarta esos resultados al cambiar el catálogo, las opciones de búsqueda o el tema de iconos.
+El Hub actualiza el widget y la familia por separado. El instalador conserva el original de cada uno para restaurarlos juntos.
+Si falta el widget, el instalador lo omite. Si hay un conflicto, revisa el registro antes de volver a aplicar los cambios.
+
 ## Consultar el estado
 
 ```bash
@@ -71,6 +78,7 @@ python3 test_blur.py
 python3 test_controls.py
 python3 test_open.py
 python3 test_icons.py
+python3 test_icons.py ../../widgets/workspaces/WorkspaceLanes.qml
 python3 test_vitals.py
 python3 test_workspaces.py
 python3 test_dock.py
