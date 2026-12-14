@@ -82,7 +82,8 @@ with tempfile.TemporaryDirectory() as root:
     glass = (*idle, prior)
     for old_files, patches in ((names[:3], initial), (names[:6], idle), (names[:8], glass),
                                (names[:9], (*glass, '60-blur.patch')),
-                               (names[:9], (*idle, '50-glass.patch', '60-blur.patch'))):
+                               (names[:9], (*idle, '50-glass.patch', '60-blur.patch')),
+                               (names, (*idle, '50-glass.patch', '60-blur.patch', '70-controls.patch'))):
         deploy(stock)
         for patch in patches:
             subprocess.run(['git', 'apply', '-p3', '--no-index', base/patch], cwd=plugin, check=True)

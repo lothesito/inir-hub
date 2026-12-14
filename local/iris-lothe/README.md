@@ -124,3 +124,13 @@ La ficha omite las consultas periódicas de posición porque carece de línea de
 
 `test_controls.py` ejecuta los fragmentos QML del panel con servicios y listas simulados.
 Comprueba la primera apertura, el cambio de lista, la edición, los controles de reproducción y el temporizador de brillo.
+
+## Apertura del reloj
+
+El parche `80-clock-open.patch` prepara el panel central de Halo cuando iNiR termina el arranque diferido.
+Solo lo conserva si la isla agrupada está visible en la pantalla activa y el reloj abre el escritorio.
+Al ocultarlo, iRiS conserva los objetos del panel en memoria. Los módulos personalizados deben detener sus consultas cuando el panel está cerrado.
+El centro de control y las otras páginas conservan su plazo de ocho segundos tras la interacción.
+
+`python3 test_open.py` comprueba la selección del reloj con música, los cambios de pantalla, el bloqueo y el vencimiento del plazo.
+El instalador repite la prueba en cada actualización que cambia los archivos.

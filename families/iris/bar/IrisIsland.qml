@@ -250,7 +250,8 @@ Item {
         return kind === "media" ? "media" : "activity"
     }
     readonly property string effectivePage: {
-        const requested = root.page.length > 0 ? root.page : root.pageFor(root.primary)
+        // The player lives in the side bubble in a cluster. Prepare the same page the center opens.
+        const requested = root.page.length > 0 ? root.page : root.tapPage
         if (requested === "media" && !root.hasMedia) return root.pageFor(root.primary)
         if (requested === "activity" && !root.hasSystemActivity) return root.pageFor(root.primary)
         return requested
@@ -3297,10 +3298,26 @@ Item {
                 : 0
             width: Math.max(0, root.expandedWidth - root.padding * 2)
             // Incubated: the chassis spring still waits for Loader.Ready, so nothing moves before the page exists.
-            active: root.expanded || details.opacity > 0.004 || details.warm
+            // Keep only the built-in clock page ready on the focused island. At rest it is invisible
+            // and disabled. A new interaction still gets the normal eight-second cache for other pages.
+            readonly property bool keepClock: GlobalStates.deferredPanelsReady && !GlobalStates.screenLocked
+                && root.focusedOutput && root.visible && !root.suppressed && !root.editingDesktop
+                && IrisStyle.cluster && root.layout === "island" && root.design === "halo"
+                && root.tapPage === "desktop" && IrisDesign.skin("islandDesktop").length === 0
+            active: root.expanded || details.opacity > 0.004 || details.warm || details.keepClock
             asynchronous: true
             property bool warm: false
-            Timer { id: pageWarmth; interval: 8000; onTriggered: details.warm = false }
+            property bool keepControls: false
+            Timer {
+                id: pageWarmth
+                interval: 8000
+                onTriggered: {
+                    if (root.expanded) return
+                    if (details.keepClock) root.page = ""
+                    details.keepControls = false
+                    details.warm = false
+                }
+            }
             Connections {
                 target: root
                 function onPointerOnIslandChanged(): void {
@@ -3447,18 +3464,17 @@ Item {
                         name: "controls"
                         Loader {
                             id: controlsLoader
-                            // Built once at idle (or on first use) and kept: building it on every open was the
-                            // Control Center's whole opening cost.
-                            property bool kept: false
+                            // Preparing the clock alone must never start the Control Center's timer.
                             property Timer warm: Timer {
-                                running: GlobalStates.deferredPanelsReady && root.focusedOutput && !controlsLoader.kept
+                                running: details.warm && GlobalStates.deferredPanelsReady
+                                    && root.focusedOutput && !details.keepControls
                                 interval: 4000
-                                onTriggered: controlsLoader.kept = true
+                                onTriggered: details.keepControls = details.warm
                             }
-                            onLoaded: controlsLoader.kept = true
+                            onLoaded: details.keepControls = details.warm
                             Layout.fillWidth: true
                             Layout.preferredHeight: item?.implicitHeight ?? 0
-                            active: controlsPage.resident || controlsLoader.kept
+                            active: controlsPage.resident || details.keepControls
                             asynchronous: !controlsPage.current
                             visible: active
                             sourceComponent: IrisQuickPanel { width: controlsLoader.width; targetScreen: root.targetScreen; bodyRadius: chassis.openRadius; bodyInset: root.padding }
@@ -3534,7 +3550,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: item?.implicitHeight ?? 0
                             active: desktopPage.resident
-                            asynchronous: !desktopPage.current
+                            asynchronous: !desktopPage.current || (details.keepClock && !root.expanded)
                             // A Design may print the page its own way (`islandDesktop`, on the same blocks in the same
                             // order); while the blocks are being arranged the engine's page stands in to be arranged.
                             readonly property string designUrl: root.studio ? "" : root.skinOf(IrisDesign.skin("islandDesktop"), "Desktop.qml")

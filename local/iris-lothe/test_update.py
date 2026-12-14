@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (runtime/'modules/iris').symlink_to(plugin)
     root.mkdir(parents=True)
     for p in [*base.glob('*.patch'), base/'overlay.py', base/'test_gallery.py', base/'test_idle.py', base/'test_glass.py',
-              base/'test_blur.py', base/'test_controls.py']:
+              base/'test_blur.py', base/'test_controls.py', base/'test_open.py']:
         shutil.copy(p, root)
     for name in ['edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml',
                  'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml',
