@@ -16,7 +16,7 @@ import qs.modules.iris.background
 import qs.modules.iris.widgets
 import qs
 import qs.modules.shared.background.widgets
-import "root:modules/common/widgets/GlyphArt.js" as Glyphs
+import "root:modules/common/glyph/GlyphArt.js" as Glyphs
 import "IrisSketches.js" as Sketches
 
 QtObject {
@@ -30,6 +30,12 @@ QtObject {
         return out
     }
     function same(a: var, b: var): bool {
+        // Typed switches, sliders and choices are already JSON scalar values.
+        // Keep the structural comparison for lists, QML objects and exotic
+        // values (including nonfinite numbers, serialized as null).
+        if (a === b) return true
+        const scalar = v => v === null || v === undefined || typeof v === "string" || typeof v === "boolean" || typeof v === "number" && Number.isFinite(v)
+        if (scalar(a) && scalar(b)) return false
         return JSON.stringify(root.plain(a)) === JSON.stringify(root.plain(b))
     }
     // The layout in use named in the shell's language, as the drawn keyboard read it; its card's chip says it (the
@@ -134,7 +140,7 @@ QtObject {
         return String(spec.path ?? (spec.comp !== undefined ? spec.comp + ":" + spec.key : spec.piece ?? spec.id ?? spec.label ?? ""))
     }
     function undoable(spec: var): bool {
-        return spec.path !== "panelFamily" && spec.comp !== "display" && spec.kind !== "action"
+        return spec.path !== "panelFamily" && spec.comp !== "display" && spec.monitorScoped !== true && spec.kind !== "action"
     }
     function hold(spec: var): void {
         const key = root.rowKey(spec)
@@ -264,7 +270,7 @@ QtObject {
     }
     // What Home can hold, looked up per row: scanning the list for every row of every page cost Prism's sidebar 180 ms
     // on each write (11-07).
-    readonly property var homeValues: root.homeCandidates.reduce((all, entry) => { all[entry.value] = true; return all }, ({}))
+    readonly property var homeValues: root.homeSpecs.reduce((all, spec) => { all[spec.path ?? spec.id] = true; return all }, ({}))
     function pinValue(spec: var): string {
         const value = String(spec.id ?? spec.path ?? "")
         return value.length > 0 && root.homeValues[value] === true ? value : ""
@@ -381,7 +387,7 @@ QtObject {
             if (section === "blur" || section === "rin.appearance") IrisCompositorBlur.reload()
         }
     }
-    readonly property Timer regenerate: Timer { interval: 500; onTriggered: Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch"]) }
+    readonly property Timer regenerate: Timer { interval: 500; onTriggered: Quickshell.execDetached([...Directories.wallpaperSwitchCommand, "--noswitch"]) }
     // A leading "!" negates either form, so a row can hide on one value of a choice.
     function moded(spec: var, choices: var): bool {
         if ((choices?.length ?? 0) < 2) return false
@@ -397,6 +403,11 @@ QtObject {
             .map(widget => ({ label: String(widget.name ?? widget.id), value: "custom:" + widget.id }))
         // Recording sources by the names PipeWire gives them; a system source is an output's monitor.
         if (spec.choicesFrom === "primaryScreens") return [{ label: "Auto", value: "" }].concat(Quickshell.screens.map(screen => ({ label: String(screen.name), value: String(screen.name) })))
+        if (spec.choicesFrom === "recordingCodecs") {
+            Qt.callLater(RecorderStatus.requestRecordingCapabilities)
+            const labels = {h264:"H.264",hevc:"H.265 / HEVC",av1:"AV1"}
+            return [{label:"Auto",value:"auto"}].concat(RecorderStatus.recordingVideoCodecs.map(codec => ({label:labels[codec] ?? codec,value:codec})))
+        }
         if (spec.choicesFrom === "monitorSources") return [{ label: "Default output", value: "" }].concat(Audio.outputDevices.map(node => ({ label: Audio.friendlyDeviceName(node), value: String(node.name) + ".monitor" })))
         if (spec.choicesFrom === "microphones") return [{ label: "Default microphone", value: "" }].concat(Audio.inputDevices.map(node => ({ label: Audio.friendlyDeviceName(node), value: String(node.name) })))
         if (spec.choicesFrom === "iconThemes") { IconThemeService.ensureInitialized(); return IconThemeService.availableThemes.map(name => ({ label: String(name).replace(/[_-]/g, " "), value: String(name) })) }
@@ -543,7 +554,7 @@ QtObject {
         updates: "No update checker found", vpn: "No VPN set up", keyboard: "Shows with a keyboard layout set in Niri" })
     function barPieceWhy(instance: string): var {
         const id = IrisPieces.barKind(instance)
-        if (id === "window" && !CompositorService.isNiri) return { say: "Not on this compositor", waits: false }
+        if (id === "window" && !CompositorService.isNiri && !CompositorService.isJay) return { say: "Not on this compositor", waits: false }
         if (id === "|" || IrisPieces.barOwn.some(piece => piece.id === id)) return { say: "", waits: false }
         if (!IrisPieces.extraIds.includes(id)) return { say: "Unknown piece", waits: false }
         if (id === "workspaces" && !CompositorService.isNiri) return { say: "Not on this compositor", waits: false }
@@ -565,6 +576,7 @@ QtObject {
     // Whether the engine draws this part of the Island under the worn design (IrisStyle.islandDesignParts): a row
     // that tunes the engine's part acts on nothing while a design draws its own. A face is drawn only across an edge.
     function islandEngineDraws(part: string): bool {
+        if ((Config.options?.iris?.bar?.expandedLayout ?? "pages") === "dashboard" && (part === "Desktop.qml" || part === "Nav.qml")) return false
         if (IrisDesign.skin(({ "Face.qml": "islandFace", "Nav.qml": "islandNav", "Desktop.qml": "islandDesktop" })[part] ?? "").length > 0) return false
         if (part === "Face.qml" && root.islandUpright()) return true
         return !(IrisStyle.islandDesignParts[String(Config.options?.iris?.bar?.design ?? "halo")] ?? []).includes(part)
@@ -589,6 +601,7 @@ QtObject {
     function fits(spec: var): bool {
         // What the worn Design decides for itself is not offered while it is worn: a locked row was one more thing to read.
         const paths = spec.bundle ?? (spec.path ? [String(spec.path)] : [])
+        if (spec.path === "iris.appearance.theme.designSurface" && !IrisDesign.surfaceChoice) return false
         if (paths.length > 0 && paths.every(path => IrisDesign.owns(path))) return false
         // A compositor row shows only where the compositor in use can do it (CompositorConfig.has).
         return !spec.comp || CompositorConfig.has(String(spec.comp), String(spec.key))
@@ -856,7 +869,7 @@ QtObject {
     readonly property var studioRows: [
         { target: "material", group: "Colour theme", label: "Style", description: "Vivid, paper and pigment, or your wallpaper's colours.", kind: "choice", tiles: true, flatTiles: true, fallback: "iris", bundle: ["iris.appearance.language", "iris.appearance.variant"], choices: root.styleChoices,
             keywords: ["style", "palette style", "iris", "washi", "paper", "pigment", "material you", "material", "android", "monet", "dynamic colour", "dynamic color", "tonal spot", "vibrant", "expressive", "fidelity", "monochrome", "preset", "estilo", "paleta"] },
-        { target: "material", group: "Colour theme", label: "Palette", description: "What your shell and apps wear.", path: "appearance.theme", kind: "choice", tiles: true, fallback: "auto", choices: root.colourThemeChoices, note: () => root.themeNote(), keywords: ["palette", "catppuccin", "nord", "gruvbox", "dracula", "rose pine", "tokyo night", "everforest", "kanagawa", "theme", "apps", "terminal", "colours", "colors", "tema", "paleta", "ink"] },
+        { target: "material", group: "Colour theme", label: "Palette", description: "What your shell and apps wear.", path: "appearance.theme", kind: "choice", tiles: true, fallback: "auto", get choices() { return root.colourThemeChoices }, note: () => root.themeNote(), keywords: ["palette", "catppuccin", "nord", "gruvbox", "dracula", "rose pine", "tokyo night", "everforest", "kanagawa", "theme", "apps", "terminal", "colours", "colors", "tema", "paleta", "ink"] },
         { target: "material", group: "Colour theme", label: "Match the shell", description: "The shell wears the theme's accent and material too.", path: "iris.appearance.followTheme", visibleWhen: "!appearance.theme=auto", kind: "switch", fallback: true, keywords: ["sync", "match", "follow", "apps", "shell", "accent", "sincronizar"] },
         { target: "material", group: "Colour theme", label: "Softer colours", description: "Takes the glare off a theme's brightest colours.", path: "appearance.softenColors", visibleWhen: "!appearance.theme=auto", kind: "switch", fallback: true, tune: true, keywords: ["soften", "soft", "muted", "pastel", "glare", "saturation", "suave", "suavizar"] },
         { target: "material", group: "Day and night", label: "A theme for each", tune: true, description: "One theme by day, another by night.", path: "appearance.themeSchedule.enabled", kind: "switch", fallback: false,
@@ -881,7 +894,10 @@ QtObject {
         { target: "material", group: "Light look", showIf: () => root.schemeShown("light"), label: "Tone", description: "Lifts or dims this mode's material.", path: "iris.appearance.tune.light.tone", kind: "range", fallback: -8, min: -30, max: 30, step: 2, unit: " %", keywords: ["brightness", "dim", "darker", "lighter", "grey", "gray", "eyes", "glare", "tone"] },
         { target: "material", group: "Light look", part: "Fine-tune", showIf: () => root.schemeShown("light"), label: "Colour strength", description: "How strong accents and colours read in this mode.", path: "iris.appearance.tune.light.colour", kind: "range", fallback: 85, min: 0, max: 100, step: 5, unit: " %", keywords: ["saturation", "vivid", "muted", "pastel", "strong", "blue", "accent", "colour", "color"] },
         { target: "material", group: "Light look", part: "Fine-tune", showIf: () => root.schemeShown("light"), label: "Widget colour", description: "How colourful desktop widgets look in this mode.", path: "iris.appearance.tune.light.widgetColour", kind: "range", fallback: 60, min: 40, max: 160, step: 5, unit: " %", keywords: ["widgets", "desktop", "dull", "faded", "muted", "washed", "vivid", "bright", "colourful", "colorful", "saturation", "colour", "color", "light"] },
-        { target: "material", group: "Material", label: "Material", description: "What every surface is made of.", path: "iris.appearance.theme.surface", kind: "choice", cards: "material", fallback: "black", choices: root.materialChoices, locked: () => IrisStyle.followsTheme, note: () => root.followNote() || (IrisStyle.glassy ? Translation.tr("Glass is on: every surface lays this colour over what is behind it.") : "") },
+        { target: "material", group: "Material", label: "Material", description: "What every surface is made of.", path: "iris.appearance.theme.surface", kind: "choice", cards: "material", fallback: "wallpaper", choices: root.materialChoices, locked: () => IrisStyle.followsTheme, note: () => root.followNote() || (IrisStyle.glassy ? Translation.tr("Glass is on: every surface lays this colour over what is behind it.") : "") },
+        { target: "material", group: "Material", label: "Material", description: "What every surface is made of.", path: "iris.appearance.theme.designSurface", kind: "choice", cards: "material", fallback: "design", showIf: () => IrisDesign.surfaceChoice,
+            get choices() { return [{ label: IrisDesign.name, value: "design", detail: "Default", get swatch() { return IrisStyle.materialSwatch("design") } }].concat(root.materialChoices) },
+            note: () => IrisStyle.glassy ? Translation.tr("Glass is on: every surface lays this colour over what is behind it.") : "" },
         { target: "material", group: "Adaptive", label: "Adapt to the wallpaper", description: "Calm wallpapers round iRiS, busy ones sharpen it.", path: "iris.appearance.adaptive", kind: "range", fallback: 0, min: 0, max: 100, step: 5, unit: " %" , note: () => root.adaptiveNote() },
         { target: "material", group: "Material", part: "Depth and detail", label: "Fills", description: "Groups, tracks, hovered and pressed controls.", path: "iris.appearance.theme.fill", kind: "range", fallback: 100, min: 30, max: 200, step: 5, unit: " %" },
         { target: "material", group: "Material", part: "Depth and detail", label: "Lines", description: "Hairlines and borders.", path: "iris.appearance.theme.lines", kind: "range", fallback: 100, min: 0, max: 200, step: 5, unit: " %" },
@@ -926,6 +942,7 @@ QtObject {
         { target: "material", group: "Glass", label: "Glass", path: "iris.appearance.glass.mode", kind: "choice", fallback: "off", choices: [{label:"Off",value:"off",glyph:"crop_square"},{label:"Glass",value:"wallpaper",glyph:"blur_on"},{label:CompositorService.isRin ? "Liquid" : "Blur (beta)",value:"compositor",glyph:"lens_blur"}].concat(CompositorService.isRin ? [] : [{label:"Liquid",value:"liquid",glyph:"water_drop"}]),
             state: () => { const mode = String(Config.getNestedValue("iris.appearance.glass.mode", "off")); return mode === "liquid" && CompositorService.isRin ? "compositor" : mode }, keywords: ["liquid", "refraction", "lens", "blur", "transparent", "vidrio", "liquido", "refraccion", "lente", "desenfoque"] },
         { target: "material", group: "Glass", label: "Preset", visibleWhen: "iris.appearance.glass.mode=liquid", showIf: () => IrisStyle.liquidGlass, kind: "choice", fallback: "liquid", bundle: root.liquidKeys, choices: root.liquidRecipes, keywords: ["liquid", "preset", "lens", "liquido", "lente"] },
+        { target: "material", group: "Glass", label: "Surface finish", description: "Choose the finish of groups, fields and cards.", showIf: () => IrisStyle.glassy, path: "iris.appearance.glass.fillStyle", kind: "choice", fallback: "adaptive", choices: [{label:"Classic",value:"classic"},{label:"Chromatic",value:"chromatic"},{label:"Adaptive",value:"adaptive"},{label:"Smoked",value:"smoked"}], keywords: ["surface", "fill", "finish", "glass", "contrast", "relleno", "acabado", "contraste", "ahumado"] },
         { target: "material", group: "Glass", label: "Tint", showIf: () => IrisStyle.glassy, description: "How much material covers the glass.", path: "iris.appearance.glass.tint", kind: "range", fallback: 58, min: 12, max: 96, step: 2, unit: " %" },
         { target: "material", group: "Glass", label: "Frost", description: "How blurred the wallpaper is behind glass.", path: "iris.appearance.glass.blur", showIf: () => (IrisStyle.glassWallpaper && !IrisStyle.liquidGlass) || (!IrisStyle.liquidGlass && root.widgetFaces && !root.widgetGlassByCompositor), kind: "range", fallback: 100, min: 20, max: 100, step: 5, unit: " %" },
         { target: "material", group: "Glass", label: "Blur", description: "How soft what is behind looks", path: "appearance.liquid.blur", visibleWhen: "iris.appearance.glass.mode=liquid", showIf: () => IrisStyle.liquidGlass, kind: "range", fallback: 13, min: 0, max: 64, unit: " px", zeroLabel: "Off", keywords: ["liquid", "frost", "blur", "desenfoque"] },
@@ -964,7 +981,7 @@ QtObject {
         { target: "material", group: "Shape", label: "Spacing", description: "Padding, gaps and control sizes.", path: "iris.appearance.density", kind: "range", fallback: 1, min: 0.8, max: 1.35, step: 0.05, unit: "×" },
         { target: "material", group: "Icons", label: "Icon pack", description: "How iRiS draws its icons.", path: "iris.appearance.icons.style", kind: "choice", fallback: "glyph", choices: [{label:"Glyph",value:"glyph",glyph:"category",detail:"The glyph alone in its colour, as the widgets."},{label:"iRiS",value:"iris",glyph:"apps",detail:"On a plate."},{label:"Tiles",value:"tile",glyph:"gradient",detail:"On an app-icon tile."}], keywords: ["icons", "glyphs", "symbols", "material symbols", "pack", "tile", "tiles", "plate", "gradient", "depth", "app icon", "glyph", "plain", "no plate", "folio", "iconos", "glifos", "paquete", "degradado", "placa", "sin placa"] },
         { target: "material", group: "Icons", label: "Shape", description: "The corners of every icon plate.", path: "iris.appearance.icons.shape", kind: "choice", fallback: "auto", showIf: () => !IrisStyle.plainMarks, choices: [{label:"Auto",value:"auto",glyph:"auto_awesome"},{label:"Round",value:"round",glyph:"circle"},{label:"Square",value:"square",glyph:"square"}], keywords: ["shape", "corners", "round", "circle", "square", "squircle", "icon", "forma", "esquinas", "redondo", "cuadrado"] },
-        { target: "material", group: "Icons", label: "Colour", description: "Auto gives each area its own colour.", path: "iris.appearance.icons.colour", kind: "choice", fallback: "auto", choices: [{label:"Auto",value:"auto",glyph:"auto_awesome"},{label:"Areas",value:"area",glyph:"palette"},{label:"Accent",value:"accent",get swatch() { return IrisStyle.accent }},{label:"Highlight",value:"highlight",get swatch() { return IrisStyle.secondaryAccent }},{label:"Wallpaper",value:"wallpaper",get swatch() { return IrisStyle.wallpaperTone }},{label:"Mono",value:"mono",get swatch() { return IrisStyle.identity.gray }}], keywords: ["colour", "color", "tint", "mono", "monochrome", "grey", "gray", "accent", "ink", "colorful", "color de iconos", "monocromo", "gris"] },
+        { target: "material", group: "Icons", label: "Colour", description: "Auto goes from your accent to your highlight.", path: "iris.appearance.icons.colour", kind: "choice", fallback: "auto", choices: [{label:"Auto",value:"auto",glyph:"auto_awesome"},{label:"Areas",value:"area",glyph:"palette"},{label:"Accent",value:"accent",get swatch() { return IrisStyle.accent }},{label:"Highlight",value:"highlight",get swatch() { return IrisStyle.secondaryAccent }},{label:"Wallpaper",value:"wallpaper",get swatch() { return IrisStyle.wallpaperTone }},{label:"Mono",value:"mono",get swatch() { return IrisStyle.identity.gray }}], keywords: ["colour", "color", "tint", "mono", "monochrome", "grey", "gray", "accent", "ink", "colorful", "color de iconos", "monocromo", "gris"] },
         { target: "material", group: "Icons", label: "Glyphs", description: "The set every glyph is drawn from.", path: "iris.appearance.icons.glyphs", kind: "choice", fallback: "rounded", choices: [{label:"Rounded",value:"rounded"},{label:"Standard",value:"standard"},{label:"Sharp",value:"sharp"}].filter(choice => !IrisStyle.glyphFonts[choice.value] || Qt.fontFamilies().includes(IrisStyle.glyphFonts[choice.value])), keywords: ["glyphs", "iconography", "icon set", "icon font", "symbols", "sharp", "rounded", "outlined", "iconografía", "símbolos", "redondeados", "rectos"] },
         { target: "material", group: "Icons", label: "Fill", description: "Auto fills them; a line look outlines them.", path: "iris.appearance.icons.fill", kind: "choice", fallback: "auto", choices: [{label:"Auto",value:"auto"},{label:"Filled",value:"filled"},{label:"Outlined",value:"outlined"}], keywords: ["fill", "filled", "outline", "outlined", "solid", "line", "relleno", "contorno"] },
         { target: "material", group: "Icons", label: "Weight", description: "How heavy every glyph's line is.", path: "iris.appearance.icons.weight", kind: "choice", fallback: "regular", choices: [{label:"Light",value:"light"},{label:"Regular",value:"regular"},{label:"Bold",value:"bold"}], keywords: ["weight", "thin", "light", "bold", "heavy", "stroke", "line", "grosor", "fino", "negrita"] },
@@ -1036,7 +1053,7 @@ QtObject {
         { target: "type", group: "Text", label: "Size", description: "Text across iRiS, on top of the system scale.", path: "iris.appearance.theme.text", kind: "range", fallback: 100, min: 85, max: 125, step: 5, unit: " %", keywords: ["text", "font", "font size", "type", "letters", "readable", "zoom", "texto", "letra", "fuente", "tamaño"] },
         { target: "type", group: "Text", label: "Weight", tune: true, description: "Every weight in iRiS one step lighter or firmer.", path: "iris.appearance.theme.weight", kind: "choice", fallback: "regular", choices: [{label:"Light",value:"light"},{label:"Regular",value:"regular"},{label:"Bold",value:"bold"}], keywords: ["font", "weight", "bold", "thin", "peso", "negrita"] },
         { target: "type", group: "Text", label: "Contrast", description: "Secondary and quiet text.", path: "iris.appearance.theme.contrast", kind: "range", fallback: 100, min: 60, max: 150, step: 5, unit: " %" },
-        { target: "type", group: "Faces", label: "Pairing", description: "Sets the three faces below together.", kind: "choice", previewFont: true, bundle: ["iris.appearance.fontFamily", "iris.appearance.titleFontFamily", "iris.appearance.numbersFontFamily"], choices: root.pairings, keywords: ["font", "fonts", "typeface", "typography", "fuente", "tipografia", "letra"] },
+        { target: "type", group: "Faces", label: "Pairing", description: "Sets the three faces below together.", kind: "choice", previewFont: true, bundle: ["iris.appearance.fontFamily", "iris.appearance.titleFontFamily", "iris.appearance.numbersFontFamily"], get choices() { return root.pairings }, keywords: ["font", "fonts", "typeface", "typography", "fuente", "tipografia", "letra"] },
         { target: "type", group: "Faces", label: "Text", tune: true, description: "Labels, rows and everything you read.", path: "iris.appearance.fontFamily", kind: "choice", installedFonts: true, previewFont: true, fallback: "", choices: [{label:"Montserrat",value:""},{label:"Geist",value:"Geist"},{label:"Inter",value:"Inter"},{label:"Noto Sans",value:"Noto Sans"},{label:"Rubik",value:"Rubik"},{label:"Readex Pro",value:"Readex Pro"},{label:"Roboto Flex",value:"Roboto Flex"},{label:"Gabarito",value:"Gabarito"},{label:"Space Grotesk",value:"Space Grotesk"},{label:"Oxanium",value:"Oxanium"},{label:"JetBrains Mono",value:"JetBrainsMono Nerd Font"}], keywords: ["font", "fonts", "typeface", "typography", "fuente", "tipografia", "letra"] },
         { target: "type", group: "Faces", label: "Titles", tune: true, description: "Page titles and card heads.", path: "iris.appearance.titleFontFamily", kind: "choice", installedFonts: true, previewFont: true, fallback: "", choices: [{label:"Montserrat",value:""},{label:"Geist",value:"Geist"},{label:"Inter Display",value:"Inter Display"},{label:"Noto Sans",value:"Noto Sans"},{label:"Rubik",value:"Rubik"},{label:"Readex Pro",value:"Readex Pro"},{label:"Roboto Flex",value:"Roboto Flex"},{label:"Gabarito",value:"Gabarito"},{label:"Space Grotesk",value:"Space Grotesk"},{label:"Oxanium",value:"Oxanium"},{label:"JetBrains Mono",value:"JetBrainsMono Nerd Font"}], keywords: ["font", "fonts", "typeface", "typography", "fuente", "tipografia", "letra"] },
         { target: "type", group: "Faces", label: "Figures", tune: true, description: "Clocks, timers and levels.", path: "iris.appearance.numbersFontFamily", kind: "choice", installedFonts: true, previewFont: true, fallback: "", choices: [{label:"Archivo",value:""},{label:"Rubik",value:"Rubik"},{label:"Inter",value:"Inter"},{label:"Noto Sans",value:"Noto Sans"},{label:"Montserrat",value:"Montserrat"},{label:"Readex Pro",value:"Readex Pro"},{label:"Roboto Flex",value:"Roboto Flex"},{label:"Gabarito",value:"Gabarito"},{label:"Space Grotesk",value:"Space Grotesk"},{label:"Oxanium",value:"Oxanium"},{label:"JetBrains Mono",value:"JetBrainsMono Nerd Font"}], keywords: ["font", "fonts", "typeface", "typography", "fuente", "tipografia", "letra"] },
@@ -1131,6 +1148,9 @@ QtObject {
         { target: "island", group: "Desktop page", label: "Blocks", showIf: () => root.islandEngineDraws("Desktop.qml"), tune: true, description: "What sits under the time, in the order you turn on.", path: "iris.bar.desktopBlocks", kind: "pieces", fallback: ["profile", "context", "workspaces", "forecast", "agenda", "modules"], choices: [{label:"Profile",value:"profile"},{label:"Current app",value:"context"},{label:"Workspaces",value:"workspaces"},{label:"Forecast",value:"forecast"},{label:"Up next",value:"agenda"},{label:"Vitals",value:"vitals"},{label:"Modules",value:"modules"}] },
         { target: "island", group: "Desktop page", label: "Your modules", description: "Modules made with the iRiS SDK.", path: "iris.bar.rightModules", kind: "pieces", fallback: [], choicesFrom: "irisModules", showIf: () => (CustomWidgets.widgets ?? []).some(widget => String(widget.faces?.iris?.path ?? "").length > 0), keywords: ["sdk", "custom", "module", "plugin", "extension", "widget"] },
         { target: "island", group: "Desktop page", label: "Block style", showIf: () => root.islandEngineDraws("Desktop.qml"), description: "How the Island page's blocks sit.", path: "iris.bar.blockStyle", kind: "choice", tune: true, fallback: "plain", choices: [{label:"Plain",value:"plain",glyph:"view_agenda",detail:"Rows on the Island's black, like the rest of the page."},{label:"Grouped",value:"grouped",glyph:"splitscreen",detail:"The forecast and vitals strips on quiet plates."}] },
+        { target: "island", group: "Pages", label: "Expanded layout", description: "Compact pages or a dashboard with weather, calendar, resources and music.", path: "iris.bar.expandedLayout", kind: "choice", fallback: "pages", choices: [{label:"Island pages",value:"pages",glyph:"view_agenda"},{label:"Dashboard",value:"dashboard",glyph:"space_dashboard"}], keywords: ["caelestia", "dashboard", "layout", "bento", "framed"] },
+        { target: "island", group: "Dashboard", label: "Dashboard width", path: "iris.bar.dashboardWidth", visibleWhen: "iris.bar.expandedLayout=dashboard", kind: "range", fallback: 840, min: 600, max: 1400, step: 20, unit: " px" },
+        { target: "island", group: "Dashboard", label: "Dashboard cards", description: "Hide cards or choose their order. Smaller screens arrange them in columns.", path: "iris.bar.dashboardCards", visibleWhen: "iris.bar.expandedLayout=dashboard", kind: "pieces", fallback: ["weather", "profile", "clock", "calendar", "resources", "media"], choices: [{label:"Weather",value:"weather"},{label:"Profile",value:"profile"},{label:"Clock",value:"clock"},{label:"Calendar",value:"calendar"},{label:"Performance",value:"resources"},{label:"Media",value:"media"}] },
         { target: "island", group: "Pages", label: "Page width", description: "How wide the open Island is.", path: "iris.bar.pageWidth", kind: "range", fallback: 440, min: 360, max: 600, step: 10, unit: " px" },
         { target: "island", group: "Pages", label: "Navigation", tune: true, description: "The open Island's pages, in the order you turn on.", path: "iris.bar.navItems", kind: "pieces", fallback: ["media", "activity", "desktop", "shelf", "weather", "calendar", "vitals", "tray", "tools", "focus", "today", "controls", "settings"], choices: [{label:"Now playing",value:"media"},{label:"Live activities",value:"activity"},{label:"Desktop",value:"desktop"},{label:"Shelf",value:"shelf"},{label:"Weather",value:"weather"},{label:"Calendar",value:"calendar"},{label:"Vitals",value:"vitals"},{label:"Tray",value:"tray"},{label:"Timers",value:"tools"},{label:"Focus panel",value:"focus"},{label:"Today panel",value:"today"},{label:"Quick controls",value:"controls"},{label:"Settings",value:"settings"}] },
         { target: "island", group: "Pages", label: "Page buttons", showIf: () => root.islandEngineDraws("Nav.qml"), description: "What holds the navigation row.", path: "iris.bar.navFrame", kind: "choice", tune: true, fallback: "auto", choices: [{label:"Auto",value:"auto",glyph:"auto_awesome"},{label:"None",value:"none",glyph:"block"},{label:"Veil",value:"veil",glyph:"gradient"},{label:"Glass",value:"glass",glyph:"blur_on"},{label:"Solid",value:"solid",glyph:"square"}], keywords: ["navigation", "buttons", "tabs", "frame", "plate", "capsule", "glass", "blur", "background", "marco"] },
@@ -1180,7 +1200,9 @@ QtObject {
         { target: "bodies", group: "Visualizer", label: "Bands", description: "How many parts of the sound it follows.", path: "iris.player.visualizer.bars", kind: "range", fallback: 5, min: 3, max: 9, step: 1 },
         { target: "bodies", group: "Visualizer", label: "Visualizer colour", description: "The artwork's, one of your colours, the wallpaper's or ink.", path: "iris.player.visualizer.colour", kind: "choice", fallback: "art",
             choices: [{label:"Artwork",value:"art"},{label:"Accent",value:"accent",get swatch() { return IrisStyle.accent }},{label:"Highlight",value:"highlight",get swatch() { return IrisStyle.secondaryAccent }},{label:"Wallpaper",value:"wallpaper",get swatch() { return IrisStyle.wallpaperTone }},{label:"Ink",value:"ink",get swatch() { return IrisStyle.text }}] },
-        { target: "bodies", group: "Player", label: "Round album cover", description: "The Island's player shows the cover as a disc.", path: "iris.player.roundCover", kind: "switch", fallback: false },
+        { target: "bodies", group: "Player", label: "Album cover", description: "How the cover leads the player, in the Island, the Control Center and the cards.", path: "iris.player.cover", kind: "choice", fallback: "melt",
+            choices: [{label:"Melting",value:"melt",sketch:Sketches.cover("melt")},{label:"Square",value:"tile",sketch:Sketches.cover("tile")},{label:"Round",value:"round",sketch:Sketches.cover("round")}],
+            keywords: ["cover", "album", "art", "round", "disc", "dissolve", "carátula", "portada", "disco", "disuelve"] },
         { target: "bodies", group: "Player", label: "Blurred album background", description: "Tints the expanded Island and media cards with the cover.", path: "iris.player.artworkBackground", kind: "switch", fallback:true },
         { target: "places", group: "Panel look", label: "Corners", description: "Auto keeps the family's shape for side panels.", path: "iris.appearance.surfaces.panels.radius", kind: "range", fallback: 0, min: 0, max: 44, unit: " px", zeroLabel: "Auto" },
         { target: "places", group: "Panel look", label: "Light", description: "Its own colour, the wallpaper's, or plain black.", path: "iris.appearance.surfaces.panels.light", kind: "choice", fallback: "inherit", choices: [{label:"Own",value:"inherit",glyph:"auto_awesome"},{label:"Wallpaper",value:"wallpaper",glyph:"wallpaper"},{label:"Off",value:"off",glyph:"light_off"}] },
@@ -1241,7 +1263,7 @@ QtObject {
         { target: "desktop", group: "Legibility", label: "Lume on every widget", tune: true, description: "A deeper veil and shadow for busy wallpapers.", path: "iris.widgets.legibleAlways", kind: "switch", fallback: false, keywords: ["lume", "legibility", "readable", "contrast", "veil", "shadow", "always", "force", "text"] },
         { target: "desktop", group: "Legibility", label: "On bright wallpapers", tune: true, description: "Frost and dark ink over light wallpaper.", path: "iris.widgets.brightWallpapers", kind: "switch", fallback: false, keywords: ["bright", "white", "light", "legible", "readable", "contrast", "ink", "black", "dark text", "frost", "adaptive"] },
         { target: "desktop", group: "Desktop menu", label: "Wallpaper at the top", description: "The right-click menu opens on your wallpaper.", path: "iris.desktopMenu.wallpaper", kind: "switch", fallback: true, keywords: ["right click", "context menu", "desktop menu", "wallpaper", "shuffle"] },
-        { target: "desktop", group: "Desktop menu", label: "Actions", description: "What the right-click menu offers.", path: "iris.desktopMenu.items", kind: "pieces", fallback: ["widgets", "customize", "screenshot", "terminal", "settings", "restart"], choices: IrisDesktopActions.catalogue.map(entry => ({ label: entry.label, value: entry.id })), keywords: ["right click", "context menu", "desktop menu", "terminal", "screenshot", "files", "record", "colour picker", "restart"] },
+        { target: "desktop", group: "Desktop menu", label: "Actions", description: "What the right-click menu offers.", path: "iris.desktopMenu.items", kind: "pieces", fallback: ["widgets", "customize", "screenshot", "terminal", "settings", "restart", "poweroff", "reboot", "logout"], choices: IrisDesktopActions.catalogue.map(entry => ({ label: entry.label, value: entry.id })), keywords: ["right click", "context menu", "desktop menu", "terminal", "screenshot", "files", "record", "colour picker", "restart", "shutdown", "reboot", "logout"] },
         { target: "motion", section: "bar", group: "Shape", label: "Motion", description: "A surface can move in a style of its own.", tune: true, path: "iris.appearance.surfaces.island.morph", visibleWhen: "iris.appearance.motion", kind: "choice", fallback: "", choices: [{label:"Family",value:""},{label:"Direct",value:"direct"},{label:"Liquid",value:"liquid"},{label:"Glide",value:"glide"},{label:"Snap",value:"snap"},{label:"Elastic",value:"elastic"},{label:"None",value:"instant"}], keywords: ["morph", "animation", "spring", "bounce", "instant", "no animation", "none"] },
         { target: "motion", section: "bubbles", group: "Cards", label: "Motion", description: "A surface can move in a style of its own.", tune: true, path: "iris.appearance.surfaces.cards.morph", visibleWhen: "iris.appearance.motion", kind: "choice", fallback: "", choices: [{label:"Family",value:""},{label:"Direct",value:"direct"},{label:"Liquid",value:"liquid"},{label:"Glide",value:"glide"},{label:"Snap",value:"snap"},{label:"Elastic",value:"elastic"},{label:"None",value:"instant"}], keywords: ["morph", "animation", "spring", "bounce", "instant", "no animation", "none"] },
         { target: "motion", section: "controlCenter", group: "Control Center", label: "Motion", description: "A surface can move in a style of its own.", tune: true, path: "iris.appearance.surfaces.controlCenter.morph", visibleWhen: "iris.appearance.motion", kind: "choice", fallback: "", choices: [{label:"Family",value:""},{label:"Direct",value:"direct"},{label:"Liquid",value:"liquid"},{label:"Glide",value:"glide"},{label:"Snap",value:"snap"},{label:"Elastic",value:"elastic"},{label:"None",value:"instant"}], keywords: ["morph", "animation", "spring", "bounce", "instant", "no animation", "none"] },
@@ -1263,9 +1285,9 @@ QtObject {
         { target: "material", section: "sound", group: "Feedback", label: "Material", description: "Glass or solid for this surface alone.", path: "iris.appearance.surfaces.osd.material", kind: "choice", tune: true, fallback: "", choices: [{label:"Family",value:""},{label:"Solid",value:"solid",glyph:"crop_square"},{label:"Glass",value:"glass",glyph:"blur_on"}], keywords: ["glass", "solid", "blur", "material", "vidrio"] }
     ]
     readonly property var edgeKeys: ["edgeLight", "edgeLine", "rimWidth", "edgeColour"]
-    readonly property var edgeMirrors: {
+    function edgeMirrors(rows: var): var {
         const out = []
-        for (const spec of root.studioRows) {
+        for (const spec of rows) {
             const found = /^iris\.appearance\.(?:glass|theme)\.(\w+)$/.exec(String(spec.path ?? ""))
             if (!found || !root.edgeKeys.includes(found[1])) continue
             out.push(root.derive(spec, { target: "desktop", group: "Material", mirror: true,
@@ -1297,12 +1319,14 @@ QtObject {
         }
         return out
     }
-    readonly property var studio: {
+    readonly property var studioCatalog: {
         const rows = root.studioRows.slice()
         const outline = rows.findIndex(spec => spec.path === "iris.widgets.outline")
-        rows.splice(outline < 0 ? rows.length : outline + 1, 0, ...root.edgeMirrors)
-        return rows.map((spec, index) => root.derive(spec, { modelKey: "studio:" + index }))
+        // Derive mirrors from the same snapshot, not a second binding to studioRows.
+        rows.splice(outline < 0 ? rows.length : outline + 1, 0, ...root.edgeMirrors(rows))
+        return rows
     }
+    readonly property var studio: root.studioCatalog.map((spec, index) => root.derive(spec, { modelKey: "studio:" + index }))
 
     // Alternatives offered for a piece whose resting face is a glyph. The description
     // names what is drawn on screen, so searching for the glyph finds the control.
@@ -1391,14 +1415,48 @@ QtObject {
         return rows
     }
 
+    readonly property var glyphHands: [
+        {label:"Automatic",value:"auto",glyph:"auto_awesome",detail:"Each desktop keeps its own."},
+        {label:"Letters",value:"type",glyph:"text_fields",detail:"Fine type that swirls with the light."},
+        {label:"Dashes",value:"dash",glyph:"drag_handle",detail:"Short lines woven into the picture."},
+        {label:"Discs",value:"coin",glyph:"circle",detail:"Round dots that take the theme's tones."},
+        {label:"Tiles",value:"tile",glyph:"grid_view",detail:"Small squares sized by the light."},
+        {label:"Dust",value:"dust",glyph:"grain",detail:"Loose grains, the quietest of them."}
+    ]
+    readonly property var glyphSurfaces: [
+        { label: "Glyph wallpaper", key: "desktop" },
+        { label: "Wallpaper gallery", key: "gallery" },
+        { label: "Artwork", key: "artwork" },
+        { label: "Settings", key: "settings" },
+        { label: "Pictures", key: "pictures" },
+        { label: "Glyphs", key: "lights" },
+        { label: "Lock screen", key: "lockScreen" }
+    ].map(place => ({ section: "appearance", group: "Pointer surfaces", label: place.label, path: "appearance.glyph." + place.key,
+        visibleWhen: "appearance.imageDust", kind: "switch", fallback: place.key !== "desktop", restorable: true,
+        keywords: ["glyph", "surfaces", "pointer", "hover", "superficies", "puntero", "glifos", place.key] }))
+
     // The glyph wallpaper's rows, drawn from the one list of its options (GlyphArt.js): what it shows, its look
     // (choosing one writes everything a look decides), then each option, the fine ones behind tuning.
     readonly property var glyphRows: {
         const base = "background.effects.glyphs."
         const on = () => Boolean(Config.options?.background?.effects?.glyphs?.enable)
-        const row = spec => Object.assign({ section: "desktop", group: "Glyph art", showIf: on, restorable: true }, spec)
+        const breeze = () => on() && Config.options?.background?.effects?.glyphs?.mode === "breeze"
+        const classic = () => on() && !breeze()
+        const row = spec => Object.assign({ section: "desktop", group: "Glyph art", showIf: classic, restorable: true }, spec)
+        const flow = (label, key, fallback, min, max) => row({ label, path: base + key, showIf: breeze,
+            kind: "range", fallback, min, max, step: 5, unit: " %", keywords: ["glyph", "breeze", "brisa", "glifos"] })
         const plain = ["cell", "motion", "intro"]
         return [
+            row({ label: "Mode", path: base + "mode", kind: "choice", fallback: "classic", tiles: true, wide: true, showIf: on,
+                choices: [{ label: "Characters", value: "classic", glyph: "grid_on", detail: "Pictures, GIFs and videos are redrawn as glowing characters." },
+                    { label: "Breeze", value: "breeze", glyph: "air", detail: "A slow current lifts glyphs from the wallpaper, even when the pointer rests." }],
+                keywords: ["glyph", "breeze", "brisa", "premium", "live", "animated", "particles", "partículas", "continuous", "continuo"] }),
+            row({ label: "Made of", description: "What a picture comes apart into.", path: base + "pattern", kind: "choice", fallback: "auto", showIf: breeze,
+                choices: [{ label: "Automatic", value: "auto", glyph: "auto_awesome", detail: "Use the pointer’s pattern." }].concat(root.glyphHands.slice(1)) }),
+            flow("Intensity", "breezeStrength", 85, 10, 140),
+            flow("Spread", "breezeWidth", 45, 10, 100),
+            flow("Size", "breezeSize", 100, 60, 240),
+            flow("Speed", "breezeSpeed", 100, 25, 200),
             row({ label: "Shows", path: base + "source", kind: "choice", fallback: "wallpaper",
                 choices: [{ label: "Your wallpaper", value: "wallpaper", glyph: "image" }]
                     .concat(Glyphs.subjects()).concat([{ label: "A word", value: "word", glyph: "title" }]),
@@ -1408,6 +1466,7 @@ QtObject {
                 set: look => Config.setNestedValues(Glyphs.lookWrites(base, String(look))),
                 keywords: ["ascii", "glyph", "terminal", "matrix", "crt", "halftone", "newsprint", "typewriter", "colour", "color"] })
         ].concat(Glyphs.OPTIONS.map(spec => row({
+            showIf: ["frameRate", "smoothLoop"].includes(spec.key) ? on : classic,
             tune: plain.indexOf(spec.key) < 0,
             label: spec.label,
             path: base + spec.key,
@@ -1431,7 +1490,7 @@ QtObject {
         { section: "bar", group: "Live activities", label: "Timers", description: "A timer, a stopwatch or a focus session, with its ring.", path: "iris.bar.activities.timer", kind: "switch", fallback: true, keywords: ["timer", "pomodoro", "stopwatch", "focus", "temporizador"] },
         { section: "bar", group: "Live activities", label: "Downloads and tasks", description: "A job's progress as a ring.", path: "iris.bar.activities.task", kind: "switch", fallback: true, keywords: ["download", "task", "progress", "job", "descarga"] },
         { section: "bar", group: "Live activities", label: "Camera", description: "A green tile while an app uses the camera.", path: "iris.bar.activities.camera", kind: "switch", fallback: true, keywords: ["camera", "webcam", "privacy", "cámara"] },
-        { section: "bar", group: "Live activities", label: "Calls", description: "A green handset while an app uses the mic.", path: "iris.bar.activities.call", kind: "switch", fallback: true, keywords: ["call", "microphone", "mic", "meeting", "llamada"] },
+        { section: "bar", group: "Live activities", label: "Calls", description: "A green handset while an app uses the mic.", path: "iris.bar.activities.call", kind: "switch", fallback: true, keywords: ["call", "microphone", "mic", "meeting", "privacy", "privacy pill", "llamada", "privacidad"] },
         { section: "bar", group: "Live activities", label: "Music", description: "The song takes the Island, or a bubble.", path: "iris.bar.activities.media", kind: "switch", fallback: true, keywords: ["music", "song", "player", "media", "now playing", "música"] },
         { section: "bar", group: "Live activities", label: "Order", description: "Which takes the Island when several run.", path: "iris.bar.activities.order", kind: "list", view: Qt.resolvedUrl("IrisOrderedPieces.qml"), fixed: true,
             current: () => IrisStyle.islandActivityOrder(Config.options?.iris?.bar?.activities?.order), off: kind => Config.options?.iris?.bar?.activities?.[kind] === false,
@@ -1491,7 +1550,7 @@ QtObject {
             keywords: ["zones", "pieces", "order", "move", "drag", "start", "centre", "center", "end", "left", "right", "middle", "modules", "widgets", "zonas", "piezas", "orden", "mover"] },
         { section: "bar", group: "Bar", showIf: () => String(Config.options?.iris?.bar?.layout ?? "island") === "full",
             label: "Visualizer", path: "iris.bar.spectrum", kind: "choice", fallback: "off",
-            choices: [{label:"Off",value:"off"},{label:"Bars",value:"bars"},{label:"Wave",value:"wave"},{label:"Organic",value:"organic"}] },
+            choices: [{label:"Off",value:"off",glyph:"music_off"},{label:"Bars",value:"bars",glyph:"graphic_eq"},{label:"Wave",value:"wave",glyph:"airwave"},{label:"Organic",value:"organic",glyph:"blur_on"}] },
         { section: "bar", group: "Bar", showIf: () => String(Config.options?.iris?.bar?.layout ?? "island") === "full", label: "Plates", description: "What the pieces rest on.", path: "iris.bar.plates", kind: "choice", fallback: "zones",
             choices: [{label:"Zones",value:"zones",glyph:"view_column_2",detail:"One plate under each zone's pieces."},{label:"Pieces",value:"pieces",glyph:"view_week",detail:"A plate under each piece."},{label:"None",value:"none",glyph:"crop_free",detail:"The pieces stand bare on the bar."}],
             keywords: ["plates", "background", "groups", "containers", "pills", "m3", "fondo", "grupos"] },
@@ -1597,6 +1656,13 @@ QtObject {
         { section: "dock", group: "Apps", label: "Open apps", tune: true, description: "Where open apps sit in the dock.", path: "iris.dock.arrange", kind: "choice", fallback: "pinned", choices: [{label:"Keep pinned place",value:"pinned",glyph:"keep",detail:"Pinned apps keep their place while open."},{label:"In opening order",value:"opened",glyph:"schedule",detail:"Pinned apps join the other open apps, in the order you opened them."}], keywords: ["order", "sort", "arrange", "organize", "group", "opened", "running", "pinned", "first", "orden", "ordenar", "organizar", "abiertas", "fijadas", "apertura"] },
         { section: "dock", group: "Apps", label: "Drag to reorder", description: "Slide an icon along the Dock to move it.", path: "iris.dock.reorder", tune: true, kind: "switch", fallback: true, keywords: ["drag", "drop", "move", "reorder", "rearrange", "position", "arrastrar", "mover", "reordenar", "posición"] },
         { section: "motion", group: "Motion", label: "Reduce motion", description: "Surfaces appear in place.", path: "iris.appearance.motion", invert: true, kind: "switch", fallback: true, keywords: ["animations", "animation", "animate", "still", "accessibility", "vestibular", "animaciones", "movimiento", "reducir"] },
+        { section: "appearance", group: "Glyph effect", label: "Glyphs under the pointer", description: "Pictures and covers come apart into glyphs where you point.", path: "appearance.imageDust", restorable: true, visibleWhen: "iris.appearance.motion", kind: "switch", fallback: false, keywords: ["glyph", "mouse", "pointer", "cursor", "effect", "efecto", "ratón", "puntero", "disintegration", "dust", "dissolve", "disintegrate", "fragment", "particles", "grain", "hover", "cover", "artwork", "polvo", "desintegración", "desintegrar", "fragmentación", "partículas", "portada", "tapa"] },
+        { section: "appearance", group: "Glyph effect", label: "Made of", description: "Move the pointer over the picture to try it.", path: "appearance.glyph.hand", restorable: true, visibleWhen: "appearance.imageDust", kind: "choice", fallback: "auto", choices: root.glyphHands, keywords: ["glyph", "letters", "dots", "dashes", "tiles", "dust", "letras", "puntos", "líneas", "polvo"] },
+        { section: "appearance", group: "Glyph effect", label: "Reach", path: "appearance.glyph.reach", visibleWhen: "appearance.imageDust", kind: "range", fallback: 1, min: 0.4, max: 1.6, step: 0.1, scale: 100, unit: " %", restorable: true },
+        { section: "appearance", group: "Glyph effect", label: "Intensity", path: "appearance.glyph.intensity", visibleWhen: "appearance.imageDust", kind: "range", fallback: 1, min: 0.2, max: 1.4, step: 0.05, scale: 100, unit: " %", restorable: true },
+        { section: "appearance", group: "Glyph effect", label: "Size", path: "appearance.glyph.size", visibleWhen: "appearance.imageDust", kind: "range", fallback: 1, min: 0.6, max: 2, step: 0.05, scale: 100, unit: " %", restorable: true },
+        { section: "appearance", group: "Glyph effect", label: "Trail", path: "appearance.glyph.trail", visibleWhen: "appearance.imageDust", kind: "range", fallback: 1, min: 0.35, max: 2, step: 0.05, scale: 100, unit: " %", restorable: true },
+        ...root.glyphSurfaces,
         { section: "desktop", group: "Widgets", label: "Desktop widgets", shelf: false, description: "Turning this off also unloads their data providers.", path: "iris.modules.desktopWidgets", kind: "switch", fallback:true },
         { section: "desktop", group: "Overview backdrop", label: "Wallpaper behind the overview", description: "Shown around workspaces when the overview is open.", path: "background.backdrop.enable", kind: "switch", fallback:true },
         { section: "desktop", group: "Overview backdrop", label: "Same wallpaper as the desktop", tune: true, description: "Off keeps a wallpaper of its own.", path: "background.backdrop.useMainWallpaper", kind: "switch", fallback: true },
@@ -1605,7 +1671,7 @@ QtObject {
         { section: "desktop", group: "Overview backdrop", label: "Blur", description: "How blurred the wallpaper is behind the overview.", path: "background.backdrop.blurRadius", kind: "range", fallback:40,min:0,max:100,unit:" px" },
         { section: "desktop", group: "Overview backdrop", label: "Dim", description: "How dark the wallpaper is behind the overview.", path: "background.backdrop.dim", kind: "range", fallback: 0, min:0,max:100,unit:" %" },
         { tune: true, section: "desktop", group: "Overview backdrop", label: "Vignette", description: "Darker corners round the wallpaper behind the overview.", path: "background.backdrop.vignetteEnabled", kind: "switch", fallback:false },
-        { section: "appearance", group: "Presets", label: "Pick a look", description: "One tap sets the whole look; Ctrl+Z undoes it.", kind: "themes",
+        { section: "appearance", group: "Presets", label: "Presets", description: "One tap sets the whole look; Ctrl+Z undoes it.", kind: "themes",
             glance: () => !IrisThemes.find(IrisThemes.activeId) ? Translation.tr("Custom") : String(IrisThemes.find(IrisThemes.activeId).name) + (IrisThemes.modified ? " · " + Translation.tr("Modified") : ""), keywords: ["preset", "presets", "theme", "themes", "look", "style", "redesign", "aesthetic", "estetica", "tema", "temas", "preajuste"] },
         { section: "appearance", group: "Presets", label: "Take only their colours", tune: true, description: "Themes change only your colours.", path: "iris.appearance.themeColoursOnly", kind: "switch", fallback: false, keywords: ["theme", "colours", "colors", "palette", "only", "tema", "colores"] },
         { section: "appearance", group: "Customize", label: "Customize opens", description: "In place on the shell, or in a side panel.", path: "iris.appearance.customize", kind: "choice", tune: true, fallback: "shell", choices: [{ label: "On the shell", value: "shell", glyph: "touch_app" }, { label: "Studio", value: "studio", glyph: "view_sidebar" }], keywords: ["studio", "customize", "editor", "panel", "look"] },
@@ -1651,7 +1717,7 @@ QtObject {
         { tune: true, section: "desktop", group: "Wallpaper shuffle", label: "From the folder", description: "Where shuffle picks from.", path: "background.autoWallpaper.folder", visibleWhen: "background.autoWallpaper.enable", kind: "text", placeholder: "The current wallpaper's folder", fallback: "", keywords: ["shuffle", "folder", "slideshow"] },
         // Transition and Library run under iRiS too: awww draws every still wallpaper, and the shared desktop (widgets on) runs the shader ones.
         { section: "wallpaper", group: "Transition", label: "Animate the change", master: true, description: "The next wallpaper arrives with a movement instead of a cut.", path: "background.transition.enable", kind: "switch", fallback: true, keywords: ["transition", "animation", "fade", "wipe", "shader", "transición"] },
-        { section: "wallpaper", group: "Transition", label: "Style", description: "How the old wallpaper gives way to the new one.", tune: true, path: "background.transition.type", visibleWhen: "background.transition.enable", kind: "choice", fallback: "random", choices: [
+        { section: "wallpaper", group: "Transition", label: "Style", description: "How the old wallpaper gives way to the new one.", tune: true, path: "background.transition.type", visibleWhen: "background.transition.enable", kind: "choice", fallback: "crossfade", choices: [
             {label:"None",value:"none",glyph:"block"},
             {label:"Fade",value:"crossfade",glyph:"motion_photos_on"},
             {label:"Simple",value:"simple",glyph:"transition_fade"},
@@ -1684,9 +1750,16 @@ QtObject {
             {label:"Glass Fracture",value:"inirFracture",glyph:"deployed_code"},
             {label:"Sumi Wash",value:"inirInk",glyph:"ink_highlighter"},
             {label:"Prism Slices",value:"inirPrism",glyph:"view_column_2"},
+            {label:"Photo Cutout",value:"photoCutout",glyph:"photo_filter"},
+            {label:"Crop Relay",value:"cropRelay",glyph:"crop"},
+            {label:"Soft Warp",value:"softWarp",glyph:"water"},
+            {label:"Film Gate",value:"filmGate",glyph:"movie"},
+            {label:"Silk Fold",value:"silkFold",glyph:"layers"},
+            {label:"Glass Tide",value:"glassTide",glyph:"water"},
+            {label:"Orbit Print",value:"orbitPrint",glyph:"donut_large"},
             {label:"Random shader",value:"shaderRandom",glyph:"shuffle"}], keywords: ["fade", "wipe", "wave", "grow", "shader", "melt", "glitch", "pixelate", "dissolve"] },
         { section: "wallpaper", group: "Transition", label: "From", description: "The side the new wallpaper comes in from.", showIf: () => (Config.options?.background?.transition?.enable ?? true) && ["wipe", "wave"].includes(String(Config.options?.background?.transition?.type ?? "crossfade")), path: "background.transition.direction", kind: "choice", fallback: "right", choices: [{label:"Left",value:"left",glyph:"west"},{label:"Right",value:"right",glyph:"east"},{label:"Top",value:"top",glyph:"north"},{label:"Bottom",value:"bottom",glyph:"south"}] },
-        { section: "wallpaper", group: "Transition", label: "Duration", description: "How long the change takes.", showIf: () => (Config.options?.background?.transition?.enable ?? true) && !["simple", "none"].includes(String(Config.options?.background?.transition?.type ?? "crossfade")), path: "background.transition.duration", kind: "range", fallback: 800, min: 200, max: 3000, step: 100, unit: " ms", tune: true },
+        { section: "wallpaper", group: "Transition", label: "Duration", description: "How long the change takes.", showIf: () => (Config.options?.background?.transition?.enable ?? true) && !["simple", "none"].includes(String(Config.options?.background?.transition?.type ?? "crossfade")), path: "background.transition.duration", kind: "range", fallback: 0, min: 0, max: 6000, step: 100, unit: " ms", zeroLabel: "Automatic", tune: true },
         { section: "wallpaper", group: "Transition", label: "Frames per second", description: "How smoothly the movement is drawn.", showIf: () => (Config.options?.background?.transition?.enable ?? true) && (Config.options?.background?.backend?.provider ?? "awww") === "awww" && AwwwBackend.available, path: "background.backend.awww.transitionFps", kind: "range", fallback: 60, min: 10, max: 240, step: 5 },
         { section: "wallpaper", group: "Transition", label: "Dissolve step", description: "Higher finishes Simple sooner, in coarser steps.", showIf: () => (Config.options?.background?.transition?.enable ?? true) && String(Config.options?.background?.transition?.type ?? "") === "simple" && AwwwBackend.available, path: "background.backend.awww.simpleStep", kind: "range", fallback: 5, min: 1, max: 64, step: 1 },
         { section: "wallpaper", group: "Transition", label: "Sweep step", description: "Higher moves wipes, waves and circles in coarser steps.", showIf: () => (Config.options?.background?.transition?.enable ?? true) && !AwwwBackend.isInternalShaderTransitionType(Config.options?.background?.transition?.type ?? "crossfade") && !["simple", "none"].includes(String(Config.options?.background?.transition?.type ?? "crossfade")) && AwwwBackend.available, path: "background.backend.awww.spatialStep", kind: "range", fallback: 30, min: 1, max: 128, step: 1 },
@@ -1703,14 +1776,14 @@ QtObject {
         { tune: true, section: "desktop", group: "Wallpaper gallery", showIf: () => root.ownGallery(), label: "Online order", description: "What the online gallery shows first.", path: "iris.wallpaper.onlineSort", kind: "choice", fallback: "top", choices: [{label:"Top rated",value:"top",glyph:"trending_up"},{label:"Trending",value:"hot",glyph:"local_fire_department"},{label:"Newest",value:"newest",glyph:"schedule"},{label:"Most viewed",value:"views",glyph:"visibility"},{label:"Most liked",value:"favorites",glyph:"favorite"},{label:"Random",value:"random",glyph:"shuffle"}], keywords: ["sort", "order", "top", "hot", "popular", "toplist", "newest", "latest", "views", "favourites", "liked", "random", "wallhaven", "konachan", "yande.re"] },
         { tune: true, section: "desktop", group: "Wallpaper gallery", showIf: () => root.ownGallery(), label: "Shape", description: "What the web is asked for.", path: "iris.wallpaper.ratio", kind: "choice", fallback: "screen", choices: [{label:"Your screen",value:"screen",glyph:"desktop_windows",detail:"Wallpapers that fit your screen."},{label:"Wide",value:"wide",glyph:"crop_landscape",detail:"Any wide one."},{label:"Portrait",value:"portrait",glyph:"crop_portrait",detail:"Tall ones, for a vertical screen."},{label:"Any",value:"any",glyph:"aspect_ratio",detail:"Anything."}], keywords: ["ratio", "aspect", "portrait", "landscape", "vertical", "resolution", "fit", "screen"] },
         { tune: true, section: "desktop", group: "Wallpaper gallery", showIf: () => root.ownGallery(), label: "Top of the", description: "How far back Top looks on Wallhaven, Konachan and yande.re.", path: "iris.wallpaper.topRange", visibleWhen: "iris.wallpaper.onlineSort=top", kind: "choice", fallback: "1w", choices: [{label:"Day",value:"1d"},{label:"Week",value:"1w"},{label:"Month",value:"1M"},{label:"Year",value:"1y"}], keywords: ["top", "weekly", "monthly", "daily", "yearly", "day", "week", "month", "year", "period", "range", "toplist"] },
-        { section: "desktop", group: "Wallpaper gallery", showIf: () => root.ownGallery(), label: "Online sources", tune: true, description: "Where the gallery looks beyond your folders.", path: "iris.wallpaper.sources", kind: "pieces", fallback: ["wallhaven", "live"], choices: [{label:"Wallhaven",value:"wallhaven"},{label:"Live",value:"live"},{label:"Konachan",value:"konachan"},{label:"yande.re",value:"yandere"}], keywords: ["source", "provider", "wallhaven", "konachan", "yande.re", "yandere", "motionbgs", "live", "online", "booru", "download"] },
+        { section: "desktop", group: "Wallpaper gallery", showIf: () => root.ownGallery(), label: "Online sources", tune: true, description: "Where the gallery looks beyond your folders.", path: "iris.wallpaper.sources", kind: "pieces", fallback: ["wallhaven", "live"], choices: [{label:"Wallhaven",value:"wallhaven"},{label:"Live",value:"live"},{label:"MoeWalls",value:"moewalls"},{label:"LiveWallpapers4Free",value:"lw4f"},{label:"Commons",value:"commons"},{label:"Konachan",value:"konachan"},{label:"yande.re",value:"yandere"},{label:"Safebooru",value:"safebooru"},{label:"Danbooru",value:"danbooru"},{label:"DesktopHut",value:"desktophut"},{label:"Sakugabooru",value:"sakuga"},{label:"Commons Video",value:"commonsvideo"}], keywords: ["source", "provider", "wallhaven", "konachan", "yande.re", "yandere", "motionbgs", "moewalls", "livewallpapers4free", "commons", "wikimedia", "live", "online", "booru", "download"] },
         { tune: true, section: "desktop", group: "Wallpaper gallery", showIf: () => root.ownGallery(), label: "Suggestive art", description: "Off keeps fan service out of online results.", path: "iris.wallpaper.suggestive", kind: "switch", fallback: false, keywords: ["nsfw", "sfw", "safe", "ecchi", "fan service", "suggestive", "filter", "family", "work", "adult", "content"] },
         { tune: true, section: "desktop", group: "Wallpaper gallery", showIf: () => root.ownGallery(), label: "Live wallpaper downloads", path: "iris.wallpaper.liveQuality", kind: "choice", fallback: "best", choices: [{label:"Best",value:"best",detail:"The 4K file, played as a copy sized to your screen; the HD files are heavily compressed."},{label:"Light",value:"light",detail:"HD: a fifth of the download, visibly softer."}], keywords: ["4k", "hd", "quality", "resolution", "video", "motionbgs"] },
         { section: "desktop", group: "Live wallpapers", label: "Animate on the desktop", description: "Video and GIF wallpapers move.", path: "background.enableAnimation", kind: "switch", fallback: true },
         { section: "desktop", group: "Live wallpapers", label: "Pause", tune: true, description: "A hidden wallpaper stops decoding and keeps its frame.", path: "background.videoPause", kind: "choice", fallback: "covered", choices: [{label:"Never",value:"never",glyph:"play_arrow"},{label:"Behind fullscreen",value:"fullscreen",glyph:"fullscreen"},{label:"When covered",value:"covered",glyph:"view_column"}] },
         { tune: true, section: "desktop", group: "Live wallpapers", label: "Pause on battery", description: "Live wallpapers hold still while unplugged, to save charge.", path: "background.pauseAnimationOnBattery", kind: "switch", fallback: true },
         { tune: true, section: "desktop", group: "Live wallpapers", label: "Animate on the lock screen", description: "Plays on the lock screen too, blurred or not.", path: "lock.enableAnimation", kind: "switch", fallback: false },
-        { section: "desktop", group: "Glyph art", label: "Draw the wallpaper as glyphs", description: "Pictures, GIFs and videos are redrawn as glowing characters.", path: "background.effects.glyphs.enable", kind: "switch", fallback: false, keywords: ["ascii", "glyph", "afterglyph", "characters", "text art", "terminal", "retro", "crt", "matrix", "caracteres", "letras"] },
+        { section: "desktop", group: "Glyph art", label: "Glyph wallpaper", path: "background.effects.glyphs.enable", restorable: true, kind: "switch", fallback: false, keywords: ["ascii", "glyph", "breeze", "brisa", "premium", "particles", "partículas", "glifos", "afterglyph", "characters", "text art", "terminal", "retro", "crt", "matrix", "caracteres", "letras"] },
         { section: "notifications", group: "Banners", label: "Notification banners", description: "New notifications show for a moment on screen.", path: "iris.modules.notificationPopup", kind: "switch", fallback:true },
         { section: "notifications", group: "Banners", label: "Position", description: "From the Island, or floating in a corner.", path: "iris.notifications.position", visibleWhen: "iris.modules.notificationPopup", kind: "choice", fallback: "island",
             choices: [{label:"Island",value:"island",glyph:"pill",detail:"Out of the Island, on whichever edge it lives."},{label:"Top left",value:"topLeft",glyph:"north_west"},{label:"Top center",value:"topCenter",glyph:"north"},{label:"Top right",value:"topRight",glyph:"north_east"},{label:"Bottom left",value:"bottomLeft",glyph:"south_west"},{label:"Bottom center",value:"bottomCenter",glyph:"south"},{label:"Bottom right",value:"bottomRight",glyph:"south_east"}],
@@ -1752,6 +1825,9 @@ QtObject {
         { label: "5 min", value: 300 }, { label: "10 min", value: 600 }, { label: "15 min", value: 900 },
         { label: "30 min", value: 1800 }, { label: "1 hour", value: 3600 }
     ]
+    // Dynamic choice lists belong to the controls that read them, not the
+    // structural registry. Loading a locale must not recreate every setting.
+    readonly property var languageChoices: [{ label: "System", value: "auto" }].concat(Translation.allAvailableLanguages.map(code => ({ label: Translation.languageDisplayName(code), value: code })))
     // Shared iNiR keys an iRiS surface acts on, so they are set where iRiS shows them. Material and
     // Waffle read the same keys; nothing here is copied.
     readonly property var shared: [
@@ -1776,7 +1852,7 @@ QtObject {
         { section: "general", group: "Language & time", label: "Clock", description: "The Island, the lock screen and every clock in iRiS.", path: "time.format", kind: "choice", fallback: "hh:mm", choices: [{label:"24-hour",value:"hh:mm"},{label:"12-hour",value:"h:mm ap"},{label:"12-hour AM/PM",value:"h:mm AP"}], keywords: ["time", "hour", "24", "12", "am", "pm", "hora"] },
         { section: "general", group: "Language & time", label: "Exact seconds", description: "Clocks that show seconds tick on the second.", path: "time.secondPrecision", kind: "switch", tune: true, fallback: false },
         { section: "general", group: "Language & time", label: "Language", description: "Every label in the shell.", path: "language.ui", kind: "choice", fallback: "auto",
-            choices: [{ label: "System", value: "auto" }].concat(Translation.allAvailableLanguages.map(code => ({ label: Translation.languageDisplayName(code), value: code }))),
+            get choices() { return root.languageChoices },
             keywords: ["language", "idioma", "translation", "locale", "español", "spanish"] },
         { section: "general", group: "Apps & login", label: "Welcome at startup", description: "The ring opens on your desktop once each session.", path: "bootGreeting.enable", kind: "switch", fallback: true, keywords: ["boot", "startup", "welcome", "greeting", "splash", "inicio", "bienvenida"] },
         { section: "general", group: "Apps & login", label: "See the welcome", description: "Plays it now over the desktop.", kind: "action", button: "Preview", tune: true, run: () => ShellExec.ipc("greeting", "show"), keywords: ["boot", "startup", "welcome", "preview"] },
@@ -1785,7 +1861,7 @@ QtObject {
         { section: "general", group: "Apps & login", label: "Terminal", description: "Where commands and installs open.", path: "apps.terminal", kind: "text", placeholder: "kitty", fallback: "kitty", keywords: ["terminal", "kitty", "foot", "alacritty", "ghostty", "wezterm", "default apps"] },
         { section: "general", group: "Settings window", label: "Prism", description: "Every page in one panel.", kind: "action", button: "Open Prism", run: () => { Config.setNestedValues({ "iris.appearance.settingsPanel": "prism", "iris.appearance.settingsOriginal": false }) }, keywords: ["prism", "settings", "new", "design", "layout", "back", "nuevo", "diseño", "volver"] },
         { section: "general", group: "Settings window", label: "Opens as", description: "Over the desktop shows each change behind it.", path: "iris.appearance.settingsHost", kind: "choice", tune: true, fallback: "overlay", choices: [{ label: "Over the desktop", value: "overlay", glyph: "layers" }, { label: "Window", value: "window", glyph: "web_asset" }], keywords: ["settings", "window", "overlay", "floating", "tile", "maximize"] },
-        { section: "general", group: "Settings window", label: "Sections", description: "What the sidebar lists, in this order; one taken off is still found by search.", path: "iris.appearance.settingsNav", kind: "list", view: Qt.resolvedUrl("IrisOrderedPieces.qml"), tune: true, current: () => { const ids = root.navChoices.map(choice => String(choice.value)); const saved = Array.from(Config.options?.iris?.appearance?.settingsNav ?? ids, String); return saved.filter((id, at) => ids.includes(id) && saved.indexOf(id) === at) }, fallback: ["hub", "look", "islandDock", "desk", "compositor", "tools", "media", "notifications", "devices", "lockLogin", "foot"], choices: root.navChoices, summary: () => String(Array.from(Config.options?.iris?.appearance?.settingsNav ?? root.navChoices).length), showIf: () => String(Config.options?.iris?.appearance?.settingsPanel ?? "prism") === "prism", keywords: ["sidebar", "navigation", "sections", "order", "reorder", "hide", "arrange", "pages", "categories", "barra lateral", "secciones", "ordenar", "ocultar"] },
+        { section: "general", group: "Settings window", label: "Sections", description: "What the sidebar lists, in this order; one taken off is still found by search.", path: "iris.appearance.settingsNav", kind: "list", view: Qt.resolvedUrl("IrisOrderedPieces.qml"), tune: true, current: () => { const ids = root.navChoices.map(choice => String(choice.value)); const saved = Array.from(Config.options?.iris?.appearance?.settingsNav ?? ids, String); return saved.filter((id, at) => ids.includes(id) && saved.indexOf(id) === at) }, fallback: ["hub", "look", "notifications", "compositor", "islandDock", "desk", "devices", "lockLogin", "tools", "media", "foot"], get choices() { return root.navChoices }, summary: () => String(Array.from(Config.options?.iris?.appearance?.settingsNav ?? root.navChoices).length), showIf: () => String(Config.options?.iris?.appearance?.settingsPanel ?? "prism") === "prism", keywords: ["sidebar", "navigation", "sections", "order", "reorder", "hide", "arrange", "pages", "categories", "barra lateral", "secciones", "ordenar", "ocultar"] },
         { section: "general", group: "Settings window", label: "Side column", description: "What the right column shows, in the order you turn on.", path: "iris.appearance.settingsAside", kind: "pieces", tune: true, fallback: ["profile", "page", "player"], showIf: () => String(Config.options?.iris?.appearance?.settingsPanel ?? "prism") === "prism", choices: [{label:"Profile",value:"profile"},{label:"This page",value:"page"},{label:"Now playing",value:"player"},{label:"Up next",value:"agenda"},{label:"Forecast",value:"forecast"},{label:"Vitals",value:"vitals"}], keywords: ["side", "column", "right", "aside", "panel", "profile", "player", "forecast", "weather", "agenda", "events", "tasks", "vitals", "columna", "lateral", "derecha"] },
         { section: "general", group: "Settings window", label: "Player", description: "The cover large, or one line with its keys.", path: "iris.appearance.settingsPlayer", kind: "choice", tune: true, fallback: "cover", showIf: () => String(Config.options?.iris?.appearance?.settingsPanel ?? "prism") === "prism" && Array.from(Config.options?.iris?.appearance?.settingsAside ?? ["player"]).includes("player"), choices: [{ label: "Cover", value: "cover", glyph: "album" }, { label: "Bar", value: "bar", glyph: "view_agenda" }], keywords: ["player", "music", "media", "now playing", "cover", "compact", "bar", "reproductor"] },
         { section: "general", group: "Settings window", label: "Layout", description: "How Settings lays out its areas.", path: "iris.appearance.settingsLayout", kind: "choice", tune: true, fallback: "classic", showIf: () => IrisDesign.skin("settingsPage").length === 0, choices: [{ label: "Classic", value: "classic", glyph: "view_sidebar", detail: "A sidebar of areas beside the page." }, { label: "Folio", value: "folio", glyph: "article", detail: "Reads like a page." }], keywords: ["settings", "layout", "classic", "sidebar", "folio", "deck", "console", "pliego", "baraja", "consola", "cards", "tiles"] },
@@ -1803,14 +1879,22 @@ QtObject {
         { section: "capture", group: "Read text", label: "Read text in", description: "The language Copy text recognises.", path: "regionSelector.ocrLanguage", kind: "choice", fallback: "auto",
             choices: [{label:"Auto",value:"auto"},{label:"English",value:"eng"},{label:"Spanish",value:"spa"},{label:"Russian",value:"rus"},{label:"Japanese",value:"jpn"},{label:"Japanese, vertical",value:"jpn_vert"},{label:"Chinese",value:"chi_sim"},{label:"Chinese, traditional",value:"chi_tra"},{label:"English + Spanish",value:"eng+spa"},{label:"Japanese + English",value:"jpn+eng"}],
             keywords: ["ocr", "tesseract", "text", "copy text", "texto"] },
-        { section: "capture", group: "Recording", label: "Quality", description: "Small files, a balance, sharper, or near lossless and large.", kind: "choice", keyed: true,
-            bundle: ["screenRecord.qualityPreset", "screenRecord.accelerationMode", "screenRecord.videoCodec", "screenRecord.audioCodec", "screenRecord.fps", "screenRecord.videoBitrateKbps", "screenRecord.audioBitrateKbps", "screenRecord.preset", "screenRecord.crf"],
-            choices: [{ label: "Compact", value: "compact", values: ["compact", "auto", "libx264", "aac", 30, 6000, 128, "veryfast", 28] },
-                { label: "Balanced", value: "balanced", values: ["balanced", "auto", "libx264", "aac", 60, 10000, 160, "veryfast", 23] },
-                { label: "High", value: "quality", values: ["quality", "auto", "libx264", "aac", 60, 16000, 192, "medium", 18] },
-                { label: "Master", value: "master", values: ["master", "auto", "libx264", "aac", 60, 28000, 256, "slow", 14] }],
-            keywords: ["record", "video", "quality", "bitrate", "fps", "calidad"] },
-
+        { section: "capture", group: "Recording", label: "Quality", description: "Small files, a balance, sharper, or near lossless and large.", path: "screenRecord.qualityPreset", kind: "choice", fallback: "balanced",
+            choices: [{label:"Compact",value:"compact"},{label:"Balanced",value:"balanced"},{label:"High",value:"quality"},{label:"Master",value:"master"},{label:"Custom",value:"custom"}],
+            set: next => RecorderStatus.applyQualityPreset(String(next)),
+            keywords: ["record", "video", "quality", "bitrate", "fps", "calidad", "gpu-screen-recorder"] },
+        { section: "capture", group: "Recording", label: "Acceleration", path: "screenRecord.accelerationMode", kind: "choice", fallback: "auto", tune: true,
+            choices: [{label:"Auto",value:"auto"},{label:"Prefer GPU",value:"gpu"},{label:"Software only",value:"software"}] },
+        { section: "capture", group: "Recording", label: "Video codec", description: "Auto chooses an efficient hardware codec; H.264 has broad playback support.", path: "screenRecord.videoCodec", visibleWhen: "screenRecord.qualityPreset=custom", kind: "choice", fallback: "auto", tune: true,
+            choicesFrom: "recordingCodecs" },
+        { section: "capture", group: "Recording", label: "Frame rate", path: "screenRecord.fps", visibleWhen: "screenRecord.qualityPreset=custom", kind: "choice", fallback: 60, tune: true, choices: [24,30,45,60,90,120,144].map(v => ({label: v+" FPS",value:v})) },
+        { section: "capture", group: "Recording", label: "Bitrate mode", path: "screenRecord.bitrateMode", visibleWhen: "screenRecord.qualityPreset=custom", kind: "choice", fallback: "qp", tune: true, choices: [{label:"Constant quality",value:"qp"},{label:"Constant bitrate",value:"cbr"}] },
+        { section: "capture", group: "Recording", label: "Quality", path: "screenRecord.videoQuality", showIf: () => Config.options?.screenRecord?.qualityPreset === "custom" && Config.options?.screenRecord?.bitrateMode !== "cbr", kind: "choice", fallback: "high", tune: true, choices: [{label:"Compact",value:"medium"},{label:"Balanced",value:"high"},{label:"High",value:"very_high"},{label:"Master",value:"ultra"}] },
+        { section: "capture", group: "Recording", label: "Video bitrate", path: "screenRecord.videoBitrateKbps", showIf: () => Config.options?.screenRecord?.qualityPreset === "custom" && Config.options?.screenRecord?.bitrateMode === "cbr", kind: "choice", fallback: 12000, tune: true, choices: [4000,6000,8000,10000,12000,16000,20000,28000].map(v => ({label:v+" kbps",value:v})) },
+        { section: "capture", group: "Recording", label: "Frame rate mode", path: "screenRecord.frameRateMode", visibleWhen: "screenRecord.qualityPreset=custom", kind: "choice", fallback: "vfr", tune: true, choices: [{label:"Variable frame rate",value:"vfr"},{label:"Constant frame rate",value:"cfr"}] },
+        { section: "capture", group: "Recording", label: "Pixel format", path: "screenRecord.pixelFormat", visibleWhen: "screenRecord.qualityPreset=custom", kind: "choice", fallback: "yuv420p", tune: true, choices: [{label:"yuv420p — smaller files",value:"yuv420p"},{label:"yuv444p — sharper text, bigger files",value:"yuv444p"}] },
+        { section: "capture", group: "Recording", label: "Audio codec", path: "screenRecord.audioCodec", visibleWhen: "screenRecord.qualityPreset=custom", kind: "choice", fallback: "aac", tune: true, choices: [{label:"AAC",value:"aac"},{label:"Opus",value:"opus"}] },
+        { section: "capture", group: "Recording", label: "Audio bitrate", path: "screenRecord.audioBitrateKbps", visibleWhen: "screenRecord.qualityPreset=custom", kind: "choice", fallback: 192, tune: true, choices: [96,128,160,192,256,320].map(v => ({label:v+" kbps",value:v})) },
 
         { section: "notifications", group: "Do Not Disturb", label: "Do Not Disturb", description: "Banners stay away; notifications still collect in Today.", path: "notifications.silent", kind: "switch", fallback: false, keywords: ["dnd", "silent", "focus", "quiet", "mute"] },
         { section: "notifications", group: "Do Not Disturb", label: "Quiet hours", description: "Do Not Disturb turns on between these times.", path: "notifications.quietHours.enable", kind: "switch", fallback: false, keywords: ["dnd", "night", "schedule"] },
@@ -1819,12 +1903,12 @@ QtObject {
         { section: "notifications", group: "Banners", label: "Ignore how long apps ask", tune: true, description: "Every banner uses the duration above.", path: "notifications.ignoreAppTimeout", kind: "switch", fallback: false },
         { section: "notifications", group: "Banners", label: "Urgent banners stay", description: "How long a critical notification stays.", path: "notifications.timeoutCritical", kind: "range", fallback: 0, min: 0, max: 60000, step: 5000, scale: 0.001, unit: " s", zeroLabel: "Until dismissed" },
         { section: "notifications", group: "Banners", label: "Longest a banner stays", description: "Even ones that ask to stay leave after this.", path: "notifications.maxPopupLifetime", kind: "range", fallback: 30000, min: 0, max: 120000, step: 5000, scale: 0.001, unit: " s", zeroLabel: "No limit" },
-        { section: "notifications", group: "Sound", label: "Play a sound", path: "sounds.notifications", kind: "switch", fallback: true },
+        { section: "notifications", group: "Sound", label: "Play a sound", path: "sounds.notifications", kind: "switch", fallback: false },
         { section: "notifications", group: "Apps", label: "Apps that notify", description: "Every app that sent you something.", kind: "list", view: Qt.resolvedUrl("IrisNotificationApps.qml"), summary: false, keywords: ["apps", "per app", "mute", "block", "quiet", "silence", "aplicaciones", "silenciar", "bloquear"] },
 
-        { section: "sound", group: "Sound pack", label: "Sound pack", description: "The voice of iRiS: alerts, startup, the lock and the interface.", path: "sounds.pack", kind: "choice", tiles: true, fallback: "auto", get choices() { return root.soundPackChoices() }, set: next => Audio.choosePack(String(next)), keywords: ["sound", "pack", "theme", "chime", "steam", "console", "sonido", "paquete", "tema"] },
-        { section: "sound", group: "Sound pack", label: "Preview", kind: "action", button: "Preview", run: () => Audio.previewEvent("notification", Audio.soundPack) },
-        { section: "sound", group: "Sound pack", label: "Startup and lock", description: "A chime when the desktop starts, locks and unlocks.", path: "sounds.session", kind: "switch", fallback: true, keywords: ["boot", "login", "lock", "chime", "inicio", "bloqueo"] },
+        { section: "sound", group: "Sound pack", label: "Sound pack", description: "The voice of iRiS: alerts, startup, the lock and the interface.", path: "sounds.pack", kind: "choice", tiles: true, fallback: "orbit", get choices() { return root.soundPackChoices() }, set: next => Audio.choosePack(String(next)), keywords: ["sound", "pack", "theme", "chime", "steam", "console", "sonido", "paquete", "tema"] },
+        { section: "sound", group: "Sound pack", label: "Play a sound", kind: "action", button: "Preview", run: () => Audio.previewEvent("notification", Audio.soundPack) },
+        { section: "sound", group: "Sound pack", label: "Startup and lock", description: "A chime when the desktop starts, locks and unlocks.", path: "sounds.session", kind: "switch", fallback: false, keywords: ["boot", "login", "lock", "chime", "inicio", "bloqueo"] },
         { section: "sound", group: "Sound pack", label: "Interface sounds", description: "Soft sounds as panels open, toggles flip and you move through lists.", path: "sounds.ui", kind: "switch", fallback: false, keywords: ["click", "tick", "ui", "feedback", "interfaz"] },
         { section: "sound", group: "Sound pack", label: "Interface volume", path: "sounds.uiVolume", visibleWhen: "sounds.ui", kind: "range", fallback: 0.6, min: 0, max: 1, step: 0.05, scale: 100, unit: " %" },
         { section: "sound", group: "Sound pack", label: "Your sound packs", description: "Add your own as a folder in ~/.local/share/inir/sounds, one file per event.", kind: "action", button: "Open", tune: true, run: () => { ShellExec.execDetachedArgs(["/bin/sh", "-c", 'mkdir -p "$1" && exec xdg-open "$1"', "sh", Directories.soundPacksPath], "Open sound packs"); Audio.refreshPacks() }, keywords: ["custom", "folder", "own", "carpeta", "propio"] },
@@ -1866,8 +1950,7 @@ QtObject {
         { section: "capture", group: "Recording", label: "Largest side", description: "The copy is scaled down to this; lower fits longer clips.", path: "screenRecord.discordCompress.maxDimension", visibleWhen: "screenRecord.discordCompress.enabled", kind: "choice", fallback: 1280, tune: true, choices: [540, 720, 960, 1280, 1440, 1920].map(size => ({ label: size + " px", value: size })) },
         { section: "capture", group: "Recording", label: "Copy sound", description: "The copy's sound quality.", path: "screenRecord.discordCompress.audioBitrateKbps", visibleWhen: "screenRecord.discordCompress.enabled", kind: "choice", fallback: 96, tune: true, choices: [96, 128, 160, 192, 256, 320].map(rate => ({ label: rate + " kbps", value: rate })) },
         { section: "capture", group: "Recording", label: "Copy encoding", description: "Slower makes a better copy at the same size.", path: "screenRecord.discordCompress.preset", visibleWhen: "screenRecord.discordCompress.enabled", kind: "choice", fallback: "slow", tune: true, choices: [{label:"Fast",value:"veryfast"},{label:"Balanced",value:"medium"},{label:"Slow",value:"slow"},{label:"Slowest",value:"veryslow"}] },
-        { section: "capture", group: "Recording", label: "Retry in software", description: "If the encoder fails, it records without the GPU.", path: "screenRecord.enableFallback", kind: "switch", fallback: true, tune: true },
-        { section: "capture", group: "Recording", label: "Sound system", description: "Which sound server records; Auto picks the one running.", path: "screenRecord.audioBackend", kind: "choice", fallback: "", tune: true, choices: [{label:"Auto",value:""},{label:"PipeWire",value:"pipewire"},{label:"PulseAudio",value:"pulse"}] },
+        { section: "capture", group: "Recording", label: "Retry in software", description: "Allow H.264 software encoding when GPU encoding is unavailable.", path: "screenRecord.enableFallback", kind: "switch", fallback: true, tune: true },
         { section: "capture", group: "Recording", label: "File name", description: "Date codes such as %Y, %m and %H fill in when it is saved.", path: "screenRecord.recordingNameFormat", kind: "text", placeholder: "recording_%Y-%m-%d_%H.%M.%S", fallback: "recording_%Y-%m-%d_%H.%M.%S", tune: true },
         { section: "capture", group: "Snip", label: "Circle to search", description: "Circle anything to search it with Google Lens.", path: "search.imageSearch.useCircleSelection", kind: "switch", fallback: false, tune: true, keywords: ["lens", "google", "circle", "search", "círculo"] },
         { tune: true, section: "capture", group: "Snip", label: "Remember the last mode", description: "The next snip opens on the mode you used last.", path: "regionSelector.rememberSnipChoice", kind: "switch", fallback: true },
@@ -1889,6 +1972,7 @@ QtObject {
 
         { section: "appearance", group: "App colours", part: "What your apps take", label: "The shell's accent", description: "Apps wear your accent, not the wallpaper's.", path: "iris.appearance.accentForApps", showIf: () => !IrisStyle.followsTheme && ThemeService.isAutoTheme && !["theme", "wallpaper"].includes(String(Config.getNestedValue("iris.appearance.accent", "blue"))), kind: "switch", fallback: true, keywords: ["apps", "accent", "gtk", "terminal", "match", "sync", "same colour", "acento", "aplicaciones"] },
         { section: "appearance", group: "App colours", part: "What your apps take", label: "The shell's material", tune: true, description: "Apps and terminals sit on the same paper as the shell.", path: "iris.appearance.materialForApps", visibleWhen: "appearance.theme=auto", kind: "switch", fallback: true, keywords: ["apps", "terminal", "gtk", "sync", "match", "surfaces", "background", "sincronizar", "aplicaciones"] },
+        { section: "appearance", group: "App colours", part: "What your apps take", label: "Pure black in apps", description: "Use the exact Black material instead of a softer dark background.", path: "iris.appearance.pureBlackApps", showIf: () => ThemeService.isAutoTheme && Boolean(Config.getNestedValue("iris.appearance.materialForApps", true)) && IrisStyle.scheme === "dark" && IrisStyle.materialName === "black" && !IrisDesign.roles(IrisStyle.scheme)?.surface, kind: "switch", fallback: false, keywords: ["black", "amoled", "oled", "contrast", "apps", "negro", "aplicaciones"] },
         { section: "appearance", group: "App colours", part: "What your apps take", label: "The shell's font", description: "Apps read in the font the shell shows.", path: "appearance.typography.syncWithSystem", kind: "switch", tune: true, fallback: true, keywords: ["apps", "gtk", "qt", "system font", "fuente del sistema", "aplicaciones"] },
         { section: "appearance", group: "App colours", part: "What your apps take", label: "Icons", description: "The icon set apps and the tray draw.", path: "appearance.iconTheme", set: name => IconThemeService.setTheme(name), kind: "choice", tune: true, choicesFrom: "iconThemes", fallback: "", keywords: ["icon theme", "icon pack", "papirus", "adwaita", "whitesur", "tray icons", "app icons", "iconos"] },
         { section: "appearance", group: "App colours", part: "Toolkits and terminals", label: "GTK and KDE apps", description: "They wear the shell's colours.", path: "appearance.wallpaperTheming.enableAppsAndShell", kind: "switch", fallback: true, keywords: ["matugen", "theme", "gtk", "kde", "colors", "colours", "apps", "wallpaper"] },
@@ -1968,7 +2052,8 @@ QtObject {
         { section: "lock", group: "When idle", label: "On battery, lock after", description: "Used instead while unplugged.", path: "idle.onBattery.lockTimeout", visibleWhen: "idle.onBattery.enable", kind: "choice", fallback: 300, choices: root.idleChoices },
         { section: "lock", group: "When idle", label: "On battery, suspend after", description: "Used instead while unplugged.", path: "idle.onBattery.suspendTimeout", visibleWhen: "idle.onBattery.enable", kind: "choice", fallback: 600, choices: root.idleChoices },
         { section: "lock", group: "Security", label: "Unlock the keyring", tune: true, description: "Your password also opens the keyring.", path: "lock.security.unlockKeyring", kind: "switch", fallback: true },
-        { section: "login", group: "Login Screen", label: "Login screen", description: "Where you sign in after starting the computer.", path: "lock.loginScreen", locked: () => !MaterialThemeLoader.loginScreenInstalled, warns: true, note: () => root.loginNote(), kind: "choice", fallback: "auto", choices: [{label:"Automatic",value:"auto"},{label:"iRiS",value:"iris"},{label:"Waffle",value:"waffle"},{label:"Classic",value:"classic"}], keywords: ["login", "sddm", "greeter", "sign in", "boot", "startup", "password", "classic", "waffle", "windows"] },
+        { section: "login", group: "Login Screen", label: "Edit login screen (experimental)", description: "Early experimental feature. Changes may affect sign-in. Keep your working SDDM theme and a recovery method; not recommended for everyday use.", kind: "action", button: "Edit", run: () => ShellExec.ipc("loginScreen", "edit"), keywords: ["SDDM", "greeter", "customize"] },
+        { section: "login", group: "Login Screen", label: "Login screen", description: "Where you sign in after starting the computer.", path: "lock.loginScreen", locked: () => !MaterialThemeLoader.loginScreenInstalled, warns: true, note: () => root.loginNote(), kind: "choice", fallback: "auto", choices: [{label:"Automatic",value:"auto"},{label:"iRiS",value:"iris"},{label:"Waffle",value:"waffle"},{label:"NiHiL",value:"nihil"},{label:"Classic",value:"classic"}], keywords: ["login", "sddm", "greeter", "sign in", "boot", "startup", "password", "classic", "waffle", "windows"] },
         { section: "login", group: "Login Screen", label: "Login style", description: "How your picture meets the login.", path: "lock.loginStyle", showIf: () => ["iris", "auto"].indexOf(Config.options?.lock?.loginScreen ?? "auto") >= 0, locked: () => !MaterialThemeLoader.loginScreenInstalled, kind: "choice", fallback: "lens", choices: [{label:"Cover",value:"cover"},{label:"Frame",value:"frame"},{label:"Lens",value:"lens"}], keywords: ["login", "sddm", "greeter", "sign in", "style", "cover", "frame", "lens", "mat", "picture", "clock", "blur", "portada", "marco", "lente"] }
     ]
 
@@ -1985,12 +2070,14 @@ QtObject {
     // The compositor's settings, read and written by the base's CompositorConfig: `comp` and `key` are its vocabulary,
     // never a compositor's own option name. A row the compositor in use cannot do is not shown (shown()).
     readonly property var niriRows: [
+        { tune: false, section: "windows", group: "Layout", notice: true, label: "Jay", get description() { return CompositorConfig.jayCompatibility }, kind: "action", button: "Control Center", run: () => CompositorConfig.openJayControlCenter(), showIf: () => CompositorConfig.jayActive, keywords: ["jay", "blur", "glass", "gaps", "tiling", "compositor"] },
+        { tune: false, section: "display", group: "Screen", notice: true, label: "Jay", get description() { return CompositorConfig.jayCompatibility }, kind: "action", button: "Control Center", run: () => CompositorConfig.openJayControlCenter(), showIf: () => CompositorConfig.jayActive, keywords: ["jay", "blur", "glass", "screen", "compositor"] },
         { tune: false, section: "windows", group: "Layout", notice: true, label: "Let Settings change the compositor", description: "Adds the one line its config needs.", kind: "action", button: "Allow", run: () => CompositorConfig.link(), showIf: () => !CompositorConfig.linked, keywords: ["compositor", "config", "include", "link", "allow", "not saving", "no guarda"] },
         { tune: false, section: "keyboard", group: "Keyboard", notice: true, label: "Let Settings change the compositor", description: "Adds the one line its config needs.", kind: "action", button: "Allow", run: () => CompositorConfig.link(), showIf: () => !CompositorConfig.linked, keywords: ["compositor", "config", "include", "link", "allow", "not saving", "no guarda"] },
         { tune: false, section: "display", group: "Screen", notice: true, label: "Let Settings change the compositor", description: "Adds the one line its config needs.", kind: "action", button: "Allow", run: () => CompositorConfig.link(), showIf: () => !CompositorConfig.linked, keywords: ["compositor", "config", "include", "link", "allow", "not saving", "no guarda"] },
-        { tune: false, section: "windows", group: "Layout", notice: true, label: "The compositor skipped a line", get description() { return CompositorConfig.error }, kind: "action", button: "Show the file", run: () => Qt.openUrlExternally("file://" + CompositorConfig.errorFile), showIf: () => CompositorConfig.error.length > 0 && CompositorConfig.errorFile.length > 0, keywords: ["compositor", "config", "error", "refused", "invalid"] },
-        { tune: false, section: "keyboard", group: "Keyboard", notice: true, label: "The compositor skipped a line", get description() { return CompositorConfig.error }, kind: "action", button: "Show the file", run: () => Qt.openUrlExternally("file://" + CompositorConfig.errorFile), showIf: () => CompositorConfig.error.length > 0 && CompositorConfig.errorFile.length > 0, keywords: ["compositor", "config", "error", "refused", "invalid"] },
-        { tune: false, section: "display", group: "Screen", notice: true, label: "The compositor skipped a line", get description() { return CompositorConfig.error }, kind: "action", button: "Show the file", run: () => Qt.openUrlExternally("file://" + CompositorConfig.errorFile), showIf: () => CompositorConfig.error.length > 0 && CompositorConfig.errorFile.length > 0, keywords: ["compositor", "config", "error", "refused", "invalid"] },
+        { tune: false, section: "windows", group: "Layout", notice: true, get label() { return CompositorConfig.jayActive ? "Jay configuration" : "The compositor skipped a line" }, get description() { return CompositorConfig.error }, kind: "action", button: "Show the file", run: () => Qt.openUrlExternally("file://" + CompositorConfig.errorFile), showIf: () => CompositorConfig.error.length > 0 && CompositorConfig.errorFile.length > 0, keywords: ["compositor", "config", "error", "refused", "invalid"] },
+        { tune: false, section: "keyboard", group: "Keyboard", notice: true, get label() { return CompositorConfig.jayActive ? "Jay configuration" : "The compositor skipped a line" }, get description() { return CompositorConfig.error }, kind: "action", button: "Show the file", run: () => Qt.openUrlExternally("file://" + CompositorConfig.errorFile), showIf: () => CompositorConfig.error.length > 0 && CompositorConfig.errorFile.length > 0, keywords: ["compositor", "config", "error", "refused", "invalid"] },
+        { tune: false, section: "display", group: "Screen", notice: true, get label() { return CompositorConfig.jayActive ? "Jay configuration" : "The compositor skipped a line" }, get description() { return CompositorConfig.error }, kind: "action", button: "Show the file", run: () => Qt.openUrlExternally("file://" + CompositorConfig.errorFile), showIf: () => CompositorConfig.error.length > 0 && CompositorConfig.errorFile.length > 0, keywords: ["compositor", "config", "error", "refused", "invalid"] },
         { tune: false, section: "windows", group: "Layout", comp: "layout", key: "mode", label: "Arrangement", kind: "list", bare: true, view: Qt.resolvedUrl("IrisLayoutModes.qml"), summary: () => root.layoutMode(), keywords: ["layout", "tiling", "scrolling", "dwindle", "master", "stack", "floating", "stacking", "monocle", "mosaico", "distribucion", "ventanas"] },
         { tune: false, section: "windows", group: "Layout", comp: "layout", key: "gaps", label: "Inner gaps", description: "Space between windows.", kind: "range", fallback: 16, min: 0, max: 64, unit: " px", keywords: ["niri", "rin", "gaps", "spacing", "padding"] },
         { tune: false, section: "windows", group: "Layout", comp: "layout", key: "gap-outer", label: "Outer margin", description: "Space between windows and the screen edge or shell.", kind: "range", fallback: 25, min: 0, max: 64, unit: " px", keywords: ["rin", "gaps", "margin", "outer", "edge", "shell", "margen", "borde"] },
@@ -2204,16 +2291,18 @@ QtObject {
     // The sidebar's groups (DI49g, 2026-10-21): each names the areas under it, which the sidebar lists directly; a
     // category's id still opens its first area (`inir iris settings look`).
     readonly property var categories: [
+        // In the order people reach for them every day (macOS System Settings: how it looks, what interrupts you, the
+        // screens and input, then the shell's own surfaces, the machine, the lock, the tools and the media).
         { id: "look", cluster: 0, title: "Appearance", icon: "style", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["appearance", "wallpaper", "motion"] },
-        { id: "islandDock", cluster: 1, title: "Island & Dock", icon: "pill", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["bar", "dock", "bubbles"] },
-        { id: "desk", cluster: 1, title: "Desktop & Panels", icon: "widgets", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["desktop", "widgets", "sidebars", "controlCenter"] },
+        { id: "notifications", cluster: 3, title: "Notifications & Sound", icon: "notifications", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["notifications", "sound"] },
         // One place for what the compositor in use does (his 11-10), under its own name: screens, windows, input.
         { id: "compositor", cluster: 1, get title() { return CompositorConfig.compositorName || "Compositor" }, icon: "select_window", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["display", "windows", "keyboard"] },
-        { id: "tools", cluster: 2, title: "Spotlight & Tools", icon: "search", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["spotlight", "orbit", "capture"] },
-        { id: "media", cluster: 2, title: "Music & Anime", icon: "music_note", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["player", "anime"] },
-        { id: "notifications", cluster: 3, title: "Notifications & Sound", icon: "notifications", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["notifications", "sound"] },
+        { id: "islandDock", cluster: 1, title: "Island & Dock", icon: "pill", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["bar", "dock", "bubbles"] },
+        { id: "desk", cluster: 1, title: "Desktop & Panels", icon: "widgets", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["desktop", "widgets", "sidebars", "controlCenter"] },
         { id: "devices", cluster: 3, title: "Battery & Gaming", icon: "battery_full", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["battery", "gaming"] },
         { id: "lockLogin", cluster: 3, title: "Lock & Login", icon: "lock", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["lock", "login"] },
+        { id: "tools", cluster: 2, title: "Spotlight & Tools", icon: "search", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["spotlight", "orbit", "capture"] },
+        { id: "media", cluster: 2, title: "Music & Anime", icon: "music_note", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["player", "anime"] },
         { id: "foot", cluster: 4, title: "", icon: "", get tint() { return root.sectionById(this.sections[0]).tint }, sections: ["sources", "system"], foot: true }
     ]
     function categoryOf(sectionId: string): var {
@@ -2281,7 +2370,7 @@ QtObject {
         "Faces": "font_download", "Feedback": "campaign", "Floating": "flight",
         "Focus": "dock_to_left", "Frame": "crop_free", "Frame response": "graphic_eq", "Frame music": "border_outer", "Edge wave": "waves", "Frame finish": "flare", "Prefixes": "keyboard_command_key", "Name song": "music_cast", "System readings": "monitor_heart", "Fullscreen": "fullscreen", "Game mode": "sports_esports",
         "Glass": "blur_on", "Highlight": "highlight", "Icons": "emoji_symbols", "Interaction": "ads_click", "Joining": "join_inner",
-        "Language": "language", "Layout": "view_quilt", "Tabs": "tab", "Title bars": "web_asset", "Effects": "auto_fix_high", "App rules": "app_registration", "Hot corners": "pip_exit", "Colour": "hdr_on", "Workspaces": "view_carousel", "Light": "light_mode", "Live wallpapers": "motion_photos_on", "Glyph art": "grid_on",
+        "Language": "language", "Layout": "view_quilt", "Tabs": "tab", "Title bars": "web_asset", "Effects": "auto_fix_high", "App rules": "app_registration", "Hot corners": "pip_exit", "Colour": "hdr_on", "Workspaces": "view_carousel", "Light": "light_mode", "Live wallpapers": "motion_photos_on", "Glyph art": "grid_on", "Glyph effect": "grain", "Pointer surfaces": "touch_app",
         "Desktop menu": "menu_open", "Look": "imagesearch_roller", "Design": "design_services", "Material": "layers", "Colour theme": "palette", "Signal": "radio_button_checked", "Day and night": "routine", "Scheme": "contrast", "Dark look": "dark_mode", "Ink look": "ink_pen", "Light look": "light_mode", "Menus": "menu", "Motion": "animation", "New iNiR": "rocket_launch",
         "Night Light": "nightlight", "Notifications": "notifications", "Now playing": "music_note", "On the contour": "border_outer",
         "Opening bodies": "open_in_full", "Overview backdrop": "grid_view", "Pages": "view_carousel", 
@@ -2478,7 +2567,9 @@ QtObject {
     function quickActions(): var {
         const out = []
         for (const spec of root.settings) {
-            if (!spec.path || !root.shown(spec)) continue
+            // Only actionable rows need visibility checks and translated metadata here.
+            const actionable = spec.kind === "switch" || (spec.kind === "choice" && (spec.widgetDesign || spec.path === "iris.widgets.tint"))
+            if (!spec.path || !actionable || !root.shown(spec)) continue
             const section = root.sectionById(String(spec.section ?? ""))
             const place = Translation.tr(section.title) + (spec.group ? " › " + Translation.tr(String(spec.group)) : "")
             const words = [spec.label, spec.group ?? "", section.title].concat(spec.keywords ?? []).join(" ")
@@ -2489,7 +2580,7 @@ QtObject {
                     area: section.id, areaName: Translation.tr(section.title),
                     words: words, priority: first >= 0 ? first : 100, isOn: () => spec.invert ? !Boolean(root.currentValue(spec)) : Boolean(root.currentValue(spec)),
                     run: () => root.commit(spec, !Boolean(root.currentValue(spec))) })
-            } else if (spec.kind === "choice" && (spec.widgetDesign || spec.path === "iris.widgets.tint")) {
+            } else {
                 for (const choice of root.choicesOf(spec))
                     out.push({ id: "set:" + spec.path + "=" + choice.value, name: Translation.tr(spec.quickName ?? spec.label) + ": " + Translation.tr(choice.label),
                         english: (spec.quickName ?? spec.label) + " " + choice.label, area: section.id, areaName: Translation.tr(section.title), detail: place, icon: String(choice.glyph ?? icon), tint: section.tint, words: words + " " + choice.label, priority: 50, pick: true,
@@ -2523,7 +2614,7 @@ QtObject {
             ],
             appearance: [
                 // The three picks that change everything at once, one short row: a preset, the Design, the look's dialect.
-                { title: "Whole look", glyph: "auto_awesome_mosaic", groups: ["Presets", "Design", "Look"] },
+                { title: "Whole look", glyph: "auto_awesome_mosaic", groups: ["Presets", "Design", "Look", "Glyph effect", "Pointer surfaces"] },
                 { title: "Colour", glyph: "palette", groups: ["Scheme", "Accent", "Highlight", "Intensity", "Signal", "Colour theme", "Day and night", "App colours", "Wallpaper tint", "Dark look", "Ink look", "Light look"] },
                 { title: "Material", glyph: "layers", groups: ["Material", "Glass", "Texture", "Light", "Edges"] },
                 { title: "Shape and type", glyph: "rounded_corner", groups: ["Shape", "Frame", "Text", "Faces", "Icons"] },
@@ -2536,11 +2627,13 @@ QtObject {
         general: ["Every day", "Language & time", "Apps & login", "Shell", "Settings window"],
         appearance: ["Presets", "Scheme", "Accent", "Highlight", "Intensity", "Signal", "Look", "Colour theme", "Day and night", "App colours", "Wallpaper tint",
             "Dark look", "Ink look", "Light look", "Design", "Material", "Glass", "Texture", "Light", "Edges", "Shape",
-            "Frame", "Text", "Faces", "Icons", "Menus", "Badges", "Customize", "Previews", "Adaptive"],
+            "Frame", "Text", "Faces", "Icons", "Menus", "Badges", "Glyph effect", "Pointer surfaces", "Customize", "Previews", "Adaptive"],
         bar: ["Design and modes", "Face", "Notch", "Layout", "Shape", "At rest", "Resting Island", "Bar", "Pages", "Desktop page", "Player page", "Interaction", "Visibility", "Live activities", "Notices", "Connections"],
         // In the order of its bands: the bubbles beside the Island, what every bubble shares, each bubble, their cards.
         bubbles: [].concat(...root.groupBands.bubbles.map(band => band.groups)),
         dock: ["Notch", "Look", "Icons", "Visibility"],
+        // What every window wears first; an app's own rules (typed by its id) last, for when one app needs them.
+        windows: ["Borders", "Shape", "Title bars", "Tabs", "Snap", "Overview", "Closing", "App rules"],
         desktop: ["Widgets", "Design", "Accents", "Material", "Legibility", "Desktop menu"],
         // The screen itself comes first: its picture, then what it runs at, then its colour.
         display: ["Screen", "Workspaces", "Colour", "Screens"],
@@ -2561,7 +2654,18 @@ QtObject {
     // Every row Home can hold, for the sheet: the live switches, then every other area's rows that set a value in
     // place; `daily` ones are offered before anything is typed.
     readonly property var homeSuggested: root.homeDefault.concat(["background.autoWallpaper.enable", "iris.dock.autoHide", "iris.appearance.motion", "light.night.colorTemperature", "audio.protection.enable"])
-    readonly property var homeCandidates: {
+    readonly property var homeSpecs: {
+        const out = root.dailySwitches.slice()
+        const seen = new Set()
+        for (const spec of root.settingsRows) {
+            if (!spec.path || spec.mirror || spec.section === "general" || seen.has(spec.path) || !["switch", "choice", "range"].includes(String(spec.kind))) continue
+            seen.add(spec.path)
+            out.push(spec)
+        }
+        return out
+    }
+    // Only the Home editor needs decorated candidates. Pin membership does not.
+    function homeCandidates(): var {
         const out = []
         const areas = new Map()
         const add = (spec, value) => {
@@ -2586,13 +2690,7 @@ QtObject {
                     return words
                 } })
         }
-        root.dailySwitches.forEach(spec => add(spec, spec.id))
-        const seen = new Set()
-        for (const spec of root.settings) {
-            if (!spec.path || spec.mirror || spec.section === "general" || seen.has(spec.path) || !["switch", "choice", "range"].includes(String(spec.kind))) continue
-            seen.add(spec.path)
-            add(spec, spec.path)
-        }
+        root.homeSpecs.forEach(spec => add(spec, spec.path ?? spec.id))
         return out
     }
     readonly property var movedGroups: ({
@@ -2602,20 +2700,20 @@ QtObject {
         const move = root.movedGroups[String(spec.section ?? "")]
         return move && move.groups.indexOf(String(spec.group ?? "")) >= 0 ? root.derive(spec, { section: move.to }) : spec
     }
-    readonly property var settings: {
+    // The canonical settings registry is independent of the person's Home pins.
+    // Classic/Folio insert the mirrors below; Prism draws its own Home tiles.
+    readonly property var settingsRegistry: {
         // A widget goes on or off in Desktop's grid; Widgets holds only what each one on the desktop offers.
-        const rows = root.behaviour.concat(root.glyphRows).concat(root.shared).concat(root.niriRows).concat(DesktopWidgetOptions.rows.filter(spec => !spec.widgetEnable)).concat(root.edgeRows).map(spec => root.placed(spec))
-        const known = new Set(rows.filter(spec => !spec.mirror).map(spec => spec.path))
-        const own = path => rows.find(spec => spec.path === path && !spec.mirror) ?? root.studio.find(spec => spec.path === path && !spec.mirror)
-        // Home: the rows it was given (Customize › On Home), each the area's own row said once more.
-        for (const id of Array.from(Config.options?.iris?.appearance?.settingsHome ?? root.homeDefault)) {
-            const spec = root.dailySwitches.find(entry => entry.id === id) ?? own(id)
-            if (spec) rows.push(root.derive(spec, { section: "general", group: "Every day", mirror: true,
-                origin: { section: String(spec.section ?? root.placed(root.derive({ section: root.sectionOf(spec) }, spec)).section), group: String(spec.group ?? "") }, tune: false, description: undefined, cards: undefined, tiles: undefined, visibleWhen: undefined, target: undefined }))
+        const jayRows = (CompositorSettingRows.jayRows ?? []).map(spec => Object.assign({}, spec, { section: ["Graphics", "Colour", "Screen"].includes(spec.group) ? "display" : ["Keyboard", "Mouse", "Pointer"].includes(spec.group) ? "keyboard" : "windows", showIf: spec.when }))
+        const rows = root.behaviour.concat(root.glyphRows).concat(root.shared).concat(root.niriRows).concat(jayRows).concat(DesktopWidgetOptions.rows.filter(spec => !spec.widgetEnable)).concat(root.edgeRows).map(spec => root.placed(spec))
+        const byPath = new Map()
+        for (const spec of rows.concat(root.studioCatalog)) {
+            if (!spec.mirror && !byPath.has(spec.path)) byPath.set(spec.path, spec)
         }
+        const known = new Set(rows.filter(spec => !spec.mirror).map(spec => spec.path))
         rows.push(root.homeEdit)
         const look = []
-        for (const spec of root.studio) {
+        for (const spec of root.studioCatalog) {
             if (spec.mirror) { look.push(root.placed(root.derive({ section: root.sectionOf(spec) }, spec))); continue }
             if (spec.path !== undefined && known.has(spec.path)) continue
             if (spec.path !== undefined) known.add(spec.path)
@@ -2631,17 +2729,42 @@ QtObject {
             const own = bySection[section] ?? []
             const order = root.groupOrder[section] ?? []
             const rank = spec => { const at = order.indexOf(String(spec.group ?? "")); return at < 0 ? order.length : at }
-            const lookRank = spec => spec.trail ? 2 : String(spec.path ?? "").startsWith("iris.appearance.surfaces.") ? 1 : 0
-            own.map((spec, at) => ({ spec: spec, at: at })).sort((a, b) => rank(a.spec) - rank(b.spec) || lookRank(a.spec) - lookRank(b.spec) || a.at - b.at).forEach(item => out.push(item.spec))
+            // The registry is rebuilt synchronously. Compute sort keys once per row,
+            // rather than reading strings and scanning group order on each comparison.
+            own.map((spec, at) => ({ spec: spec, at: at, rank: rank(spec), look: root.settingsLookRank(spec) }))
+                .sort((a, b) => a.rank - b.rank || a.look - b.look || a.at - b.at).forEach(item => out.push(item.spec))
         }
         // A row's key is what it is, not where it falls: keyed by index, one row more or less above shifted every key
         // and every page rebuilt all its rows on a write (tiles went blank while they came back, 10-25).
+        return { rows: root.keyedSettings(out), byPath: byPath, homeIndex: out.indexOf(root.homeEdit) }
+    }
+    function settingsLookRank(spec: var): int {
+        return spec.trail ? 2 : String(spec.path ?? "").startsWith("iris.appearance.surfaces.") ? 1 : 0
+    }
+    function keyedSettings(rows: var): var {
         const seen = {}
-        return out.map(spec => {
+        return rows.map(spec => {
             const what = String(spec.path ?? (spec.comp !== undefined ? spec.comp + ":" + spec.key : spec.label ?? spec.kind))
             const key = "settings:" + spec.section + "/" + String(spec.group ?? "") + "/" + what + (spec.mirror ? ":mirror" : "")
             seen[key] = (seen[key] ?? 0) + 1
             return root.derive(spec, { modelKey: seen[key] > 1 ? key + "#" + seen[key] : key })
         })
+    }
+    readonly property var settingsRows: root.settingsRegistry.rows
+    readonly property var settings: {
+        const mirrors = []
+        for (const id of Array.from(Config.options?.iris?.appearance?.settingsHome ?? root.homeDefault)) {
+            const spec = root.dailySwitches.find(entry => entry.id === id) ?? root.settingsRegistry.byPath.get(id)
+            if (spec) mirrors.push(root.derive(spec, { section: "general", group: "Every day", mirror: true,
+                origin: { section: String(spec.section ?? root.placed(root.derive({ section: root.sectionOf(spec) }, spec)).section), group: String(spec.group ?? "") }, tune: false, description: undefined, cards: undefined, tiles: undefined, visibleWhen: undefined, target: undefined }))
+        }
+        const rows = root.settingsRows
+        const at = root.settingsRegistry.homeIndex
+        if (at < 0 || mirrors.length === 0) return rows
+        const keyed = root.keyedSettings(mirrors.map((spec, at) => ({ spec: spec, at: at, rank: root.settingsLookRank(spec) }))
+            .sort((a, b) => a.rank - b.rank || a.at - b.at).map(item => item.spec))
+        const firstLate = keyed.findIndex(spec => root.settingsLookRank(spec) > 0)
+        const split = firstLate < 0 ? keyed.length : firstLate
+        return rows.slice(0, at).concat(keyed.slice(0, split), [rows[at]], keyed.slice(split), rows.slice(at + 1))
     }
 }

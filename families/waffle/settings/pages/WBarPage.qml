@@ -44,7 +44,7 @@ WSettingsPage {
             label: Translation.tr("Floating taskbar")
             icon: "border-outside"
             description: Translation.tr("Lift the taskbar off the screen edge, with rounded corners")
-            checked: Config.options?.waffles?.bar?.floating ?? true
+            checked: Lattice.barFloating
             onToggled: checked => Config.setNestedValue("waffles.bar.floating", checked)
         }
         

@@ -8,6 +8,7 @@ import qs.modules.waffle.looks
 Item {
     id: root
     property Item contentItem
+    property color fill: Lattice.panel
     property real radius: Lattice.radiusPanel
     property alias border: borderRect
     property alias borderColor: borderRect.border.color
@@ -18,6 +19,9 @@ Item {
     property real screenWidth: Quickshell.screens[0]?.width ?? 1920
     property real screenHeight: Quickshell.screens[0]?.height ?? 1080
     property bool nativeBackdrop: false
+    /// The light it holds (LBloom).
+    property bool lit: true
+    property point lightFrom: Qt.point(0.92, -0.06)
     readonly property bool glassActive: Lattice.glass
     readonly property bool nativeBlur: nativeBackdrop && Lattice.blurs
     readonly property SurfaceBlurRegion blurRegion: SurfaceBlurRegion {
@@ -37,7 +41,7 @@ Item {
         id: borderRect
         anchors.fill: parent
         radius: Math.min(root.radius, width / 2, height / 2)
-        color: root.glassActive ? "transparent" : root.nativeBlur ? Lattice.flyout : Lattice.neutral(Lattice.dark ? 0.16 : 0.975, 1)
+        color: root.glassActive ? "transparent" : root.fill
         border.width: 1
         border.color: Lattice.strokeSurface
 
@@ -50,14 +54,19 @@ Item {
             compositorBacked: root.nativeBlur
             forceBackdrop: !root.nativeBlur && Lattice.backdrop !== "off"
             wallpaperBackdropEnabled: Lattice.backdrop !== "off"
-            fallbackColor: Lattice.neutral(Lattice.dark ? 0.16 : 0.975, 1)
-            overlayColor: Lattice.neutral(Lattice.dark ? 0.14 : 0.96, 1)
+            fallbackColor: root.fill
+            overlayColor: root.fill
             auroraTransparency: Lattice.veilStrength
             followWindow: root.followWindow
             screenX: root.screenX
             screenY: root.screenY
             screenWidth: root.screenWidth
             screenHeight: root.screenHeight
+        }
+        LBloom {
+            visible: root.lit && root.width > Lattice.s(160) && root.height > Lattice.s(70)
+            from: root.lightFrom
+            radius: borderRect.radius
         }
         Item {
             id: body

@@ -30,8 +30,8 @@ Item {
         if (root.everywhere) return ({ rows: [], before: ({}) })
         const _ = PrismModel.revision
         const own = ({})
-        for (const row of PrismModel.rows)
-            if (row.page === root.pageId && !PrismModel.virtual(row)) own[IrisOptions.rowKey(row.spec)] = row
+        for (const row of PrismModel.pageRows(root.pageId))
+            if (!PrismModel.virtual(row)) own[IrisOptions.rowKey(row.spec)] = row
         const before = ({})
         const order = []
         for (const entry of Array.from(IrisOptions.history)) {
@@ -220,8 +220,11 @@ Item {
                 PrismText {
                     width: parent.width
                     readonly property string temp: Weather.enabled ? String(Weather.data?.temp ?? "") : ""
-                    text: Translation.locale.toString(DateTime.clock.date, "dddd d MMM")
-                        + (temp.length > 0 && !temp.startsWith("--") ? "  ·  " + temp : "")
+                    text: Notifications.manualDndActive ? Translation.tr("Do Not Disturb")
+                        : Notifications.quietHoursActive ? Translation.tr("Quiet hours")
+                        : Notifications.gameModeSuppressionActive ? Translation.tr("Game mode")
+                        : Translation.locale.toString(DateTime.clock.date, "dddd d MMM")
+                            + (temp.length > 0 && !temp.startsWith("--") ? "  ·  " + temp : "")
                     color: PrismTheme.ink2
                     font.pixelSize: PrismTheme.small
                 }
@@ -236,7 +239,10 @@ Item {
                 glyph: Notifications.silent ? "notifications_off" : "notifications"
                 glyphSize: PrismTheme.dp(17)
                 Accessible.name: Translation.tr("Do Not Disturb")
-                onClicked: Config.setNestedValue("notifications.silent", !Notifications.silent)
+                Accessible.checkable: true
+                Accessible.checked: Notifications.silent
+                Accessible.description: Notifications.silent ? Translation.tr("On") : Translation.tr("Off")
+                onClicked: Notifications.toggleSilent()
             }
         }
     }
@@ -718,11 +724,10 @@ Item {
                     visible: !slot.held
                     width: stack.width
                     spacing: 0
-                    Rectangle {
+                    IrisHairline {
                         visible: slot.index > 0
                         width: slot.width
-                        height: 1
-                        color: PrismTheme.line
+                        tone: PrismTheme.line
                     }
                     Item {
                         visible: slot.index > 0

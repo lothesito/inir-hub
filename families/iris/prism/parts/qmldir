@@ -2,6 +2,7 @@ module qs.modules.iris.prism.parts
 PrismGlow 1.0 PrismGlow.qml
 PrismSidebar 1.0 PrismSidebar.qml
 PrismNavItem 1.0 PrismNavItem.qml
+PrismLitEdge 1.0 PrismLitEdge.qml
 PrismPageHead 1.0 PrismPageHead.qml
 PrismShelf 1.0 PrismShelf.qml
 PrismGroup 1.0 PrismGroup.qml
@@ -15,6 +16,7 @@ PrismHome 1.0 PrismHome.qml
 PrismHomeHero 1.0 PrismHomeHero.qml
 PrismWallpaperHero 1.0 PrismWallpaperHero.qml
 PrismColourHero 1.0 PrismColourHero.qml
+PrismStudio 1.0 PrismStudio.qml
 PrismTypeHero 1.0 PrismTypeHero.qml
 PrismLockHero 1.0 PrismLockHero.qml
 PrismLoginHero 1.0 PrismLoginHero.qml

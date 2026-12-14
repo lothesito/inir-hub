@@ -4,6 +4,7 @@ import QtQuick
 import qs
 import qs.services
 import qs.modules.common
+import qs.modules.shared.background.edit
 import qs.modules.shared.background.widgets
 import qs.modules.nihil.style
 import qs.modules.nihil.edit
@@ -15,19 +16,23 @@ NScroller {
     property string selected: ""
     property int selectedSection: -1
     onSelectedChanged: { root.host.subsection = -1; root.toTop() }
-    readonly property var navigationSections: (root.selected.length ? [] : [{ title: "Look", rows: [true] }]).concat(root.sections)
-    readonly property int lookOffset: root.selected.length ? 0 : 1
+    readonly property var navigationSections: (root.selected.length ? [] : [{ title: "Widgets", rows: [true] }, { title: "Look", rows: [true] }]).concat(root.sections)
+    readonly property int lookOffset: root.selected.length ? 0 : 2
     readonly property var widgets: DesktopWidgetRegistry.entriesFor(Plugins.active).map(entry => ({
         key: entry.key, label: Translation.tr(entry.name), glyph: DesktopWidgetRegistry.glyph(entry.key)
     })).concat(CustomWidgets.widgets.map(entry => ({
         key: "custom." + entry.id, label: entry.name, glyph: entry.icon || "widgets"
     })))
     readonly property var activeWidget: root.widgets.find(entry => entry.key === root.selected)
-    QtObject {
-        id: selector
-        readonly property var choices: [{ value: "", label: Translation.tr("Every widget") }].concat(root.widgets.map(entry => ({ value: entry.key, label: entry.label })))
-        readonly property string value: root.selected
-        function write(value: var): void { root.selected = value }
+    function enableSpec(key: string): var { return root.host.widgetOptions.find(row => row.widgetSpec.widget === key && row.widgetSpec.widgetEnable)?.widgetSpec ?? null }
+    function worn(key: string): bool {
+        Config.revision
+        const spec = root.enableSpec(key)
+        return spec ? Boolean(DesktopWidgetOptions.read(spec)) : false
+    }
+    function flip(key: string): void {
+        const spec = root.enableSpec(key)
+        if (spec) DesktopWidgetOptions.write(spec, !root.worn(key))
     }
     readonly property var sections: {
         Config.revision
@@ -45,40 +50,66 @@ NScroller {
     spacing: NihilStyle.s(20)
     bottomPad: NihilStyle.s(24)
 
-    NButton {
-        id: widgetPicker
+    Column {
         width: root.innerWidth
-        height: NihilStyle.s(48)
-        label: root.activeWidget?.label ?? Translation.tr("Every widget")
-        icon: root.activeWidget?.glyph ?? "widgets"
-        onClicked: root.host.openMenu(selector, widgetPicker)
-        NIcon { anchors.right: parent.right; anchors.rightMargin: NihilStyle.s(16); anchors.verticalCenter: parent.verticalCenter; text: "expand_more" }
+        visible: root.selected.length > 0
+        spacing: NihilStyle.s(10)
+        NButton {
+            id: back
+            label: Translation.tr("Every widget")
+            icon: "chevron_left"
+            onClicked: root.selected = ""
+        }
+        WidgetPoster {
+            width: parent.width
+            wide: true
+            title: root.activeWidget?.label ?? ""
+            glyph: root.activeWidget?.glyph ?? "widgets"
+            picture: root.activeWidget ? portraits.url(root.activeWidget.key) : ""
+        }
+    }
+    Grid {
+        id: gallery
+        readonly property int gap: NihilStyle.s(10)
+        visible: !root.selected.length && root.selectedSection <= 0
+        width: root.innerWidth
+        columns: Math.max(2, Math.floor((width + gap) / (NihilStyle.s(164) + gap)))
+        spacing: gap
+        Repeater {
+            model: root.widgets
+            WidgetPoster {
+                required property var modelData
+                width: Math.floor((gallery.width - gallery.gap * (gallery.columns - 1)) / gallery.columns)
+                title: modelData.label
+                glyph: modelData.glyph
+                picture: portraits.url(modelData.key)
+                on: root.worn(modelData.key)
+                onClicked: mouse => { root.selected = modelData.key; if (!mouse) back.forceActiveFocus() }
+                onToggled: root.flip(modelData.key)
+            }
+        }
+        WidgetPortraits {
+            id: portraits
+            running: true
+            keys: root.widgets.map(entry => entry.key)
+            screenWidth: root.Screen.width
+            screenHeight: root.Screen.height
+        }
     }
     Column {
         width: root.innerWidth
-        visible: !root.selected.length && (root.selectedSection < 0 || root.selectedSection === 0)
+        visible: !root.selected.length && (root.selectedSection < 0 || root.selectedSection === 1)
         spacing: NihilStyle.s(10)
-        NText {
-            x: NihilStyle.s(18)
+        NDisplay {
+            x: NihilStyle.s(4)
             text: Translation.tr("Look")
+            size: NihilStyle.s(20)
             font.weight: Font.DemiBold
-            color: NihilStyle.text
-            font.pixelSize: NihilStyle.s(20)
         }
-        Rectangle {
-            width: parent.width
-            height: lookRows.implicitHeight + NihilStyle.s(20)
-            radius: NihilStyle.radiusCard
-            color: NihilStyle.fill
-            border.width: 1
-            border.color: NihilStyle.border
-            NihilWidgetStyle {
-                id: lookRows
-                width: parent.width - NihilStyle.s(40)
-                x: NihilStyle.s(20)
-                y: NihilStyle.s(10)
-                arrange: false
-            }
+        NihilWidgetStyle {
+            x: NihilStyle.s(4)
+            width: parent.width - NihilStyle.s(8)
+            arrange: false
         }
     }
     Repeater {
@@ -88,34 +119,15 @@ NScroller {
             required property var modelData
             width: root.innerWidth
             spacing: NihilStyle.s(10)
-            NText {
-                x: NihilStyle.s(18)
+            NDisplay {
+                x: NihilStyle.s(4)
                 text: Translation.tr(section.modelData.title)
+                size: NihilStyle.s(20)
                 font.weight: Font.DemiBold
-                color: NihilStyle.text
-                font.pixelSize: NihilStyle.s(20)
             }
-            Rectangle {
-                width: parent.width
-                height: rows.implicitHeight
-                radius: NihilStyle.radiusCard
-                color: NihilStyle.fill
-                border.width: 1
-                border.color: NihilStyle.border
-                Column {
-                    id: rows
-                    x: NihilStyle.s(20)
-                    width: parent.width - 2 * x
-                    Repeater {
-                        model: section.modelData.rows
-                        delegate: SettingRow {
-                            required property var modelData
-                            width: rows.width
-                            option: modelData
-                            host: root.host
-                        }
-                    }
-                }
+            RowSheet {
+                rows: section.modelData.rows
+                host: root.host
             }
         }
     }

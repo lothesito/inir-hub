@@ -48,7 +48,11 @@ Singleton {
     readonly property real corner: IrisStyle.surfaceRadius("settings", root.dp(28))
     readonly property bool glass: root.glassBlur || root.glassWallpaper
     readonly property bool liquid: root.glassWallpaper && IrisStyle.liquidGlass
-    readonly property real veil: root.glass ? IrisStyle.glassTint : 1
+    readonly property string fillMaterial: !root.glass ? "solid" : root.liquid || IrisStyle.rinLiquid ? "liquid" : root.glassBlur ? "blur" : "glass"
+    // Settings is read, not glanced at (macOS keeps System Settings near opaque): over glass its body never goes
+    // thinner than a reading floor, so a bright patch of wallpaper cannot sit under a description. The shell's own
+    // tint still rules above it.
+    readonly property real veil: root.glass ? Math.max(IrisStyle.glassTint, root.light ? 0.82 : 0.76) : 1
 
     // The three columns, each a step apart as in the reference. Dark, the steps climb from the shell's surface toward
     // its raised one: the side rails a touch lighter than the middle. Light (Ink too), the ground sinks toward the
@@ -58,9 +62,9 @@ Singleton {
     // a white frost. No layer has an outline: its fill alone sets it off (his 11-16: "bordes slop").
     readonly property color canvas: root.light ? root.step(root.shellSurface, root.shellHighest, 0.35) : root.shellSurface
     readonly property color rail: root.light ? root.step(root.shellSurface, root.shellHighest, 0.75) : root.step(root.shellSurface, root.shellHigh, 0.55)
-    readonly property color railGlass: root.glass ? (root.light ? Qt.rgba(1, 1, 1, 0.34) : Qt.rgba(0.086, 0.086, 0.094, 0.5)) // iris-literal: the side column, smoke over the page
+    readonly property color railGlass: root.glass ? (IrisStyle.classicFills ? (root.light ? Qt.rgba(1, 1, 1, 0.34) : Qt.rgba(0.086, 0.086, 0.094, 0.5)) : IrisStyle.materialSheet(root.light ? root.canvas : root.step(root.shellSurface, root.shellHigh, 0.55), root.light ? 0.34 : 0.42, root.fillMaterial)) // iris-literal: preserve the original Classic recipe
         : ColorUtils.applyAlpha(root.rail, root.light ? 0.78 : 0.7) // iris-literal: the side column without glass, its rail a touch see-through
-    readonly property color raised: root.glass ? (root.light ? Qt.rgba(1, 1, 1, 0.62) : Qt.rgba(0.118, 0.118, 0.13, 0.62)) // iris-literal: a field, smoke over glass
+    readonly property color raised: root.glass ? (IrisStyle.classicFills ? (root.light ? Qt.rgba(1, 1, 1, 0.62) : Qt.rgba(0.118, 0.118, 0.13, 0.62)) : IrisStyle.materialSheet(root.light ? root.step(root.shellSurface, "white", 0.55) : root.shellHigh, root.light ? 0.62 : 0.44, root.fillMaterial)) // iris-literal: preserve the original Classic recipe
         : root.light ? root.card : root.shellHigh
     readonly property color sunk: root.glass ? (root.light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(0, 0, 0, 0.32)) // iris-literal: a track cut into frosted glass
         : root.light ? root.step(root.shellHighest, root.ink, 0.05) : root.step(root.shellSurface, "black", 0.55)
@@ -69,31 +73,40 @@ Singleton {
         : root.glass ? Qt.rgba(0, 0, 0, 0.09) : root.step(root.shellHighest, root.ink, 0.04) // iris-literal: a track under frosted glass
     readonly property color knobOff: root.light ? "white" : root.step(root.shellHighest, root.ink, 0.2)
     // A group's card (Raell Tech's page, his 11-14): a step above the middle column, under the fields' own fill.
-    readonly property color card: root.glass ? (root.light ? Qt.rgba(1, 1, 1, 0.62) : Qt.rgba(0.15, 0.15, 0.165, 0.6)) // iris-literal: the page's sheet, smoke a step over the panel's glass
+    readonly property color card: root.glass ? (IrisStyle.classicFills ? (root.light ? Qt.rgba(1, 1, 1, 0.62) : Qt.rgba(0.15, 0.15, 0.165, 0.6)) : IrisStyle.materialSheet(root.light ? root.step(root.shellSurface, "white", IrisStyle.ink ? 0.35 : 0.75) : root.shellHighest, root.light ? 0.62 : 0.48, root.fillMaterial)) // iris-literal: preserve the original Classic recipe
         : root.light ? root.step(root.shellSurface, "white", IrisStyle.ink ? 0.35 : 0.75) : root.step(root.shellSurface, root.shellHigh, 0.8)
     // A group's card and every picture on the page share one radius.
     readonly property real cardRadius: root.dp(22)
     // A folder on the shelf: under the page's sheet, over the ground (B · Carpeta: the drawer sits lower than the page).
-    readonly property color folder: root.glass ? (root.light ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(0.09, 0.09, 0.1, 0.62)) // iris-literal: a folder, smoke over the panel's glass
+    readonly property color folder: root.glass ? (IrisStyle.classicFills ? (root.light ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(0.09, 0.09, 0.1, 0.62)) : IrisStyle.materialSheet(root.light ? root.step(root.canvas, root.shellSurface, 0.75) : root.step(root.shellSurface, root.shellHigh, 0.35), root.light ? 0.42 : 0.38, root.fillMaterial)) // iris-literal: preserve the original Classic recipe
         : root.light ? root.step(root.canvas, root.card, 0.75) : root.step(root.shellSurface, root.shellHigh, 0.35)
     // The bar that rows pass under (the strip): denser glass, so what scrolls beneath it never reads through.
     readonly property color bar: root.glass ? ColorUtils.applyAlpha(root.canvas, Math.min(0.94, root.veil + 0.3)) : root.raised
     readonly property color line: root.light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.065) // iris-literal: Prism's own fills and scrims, scheme-aware above
-    readonly property color fill: root.light ? Qt.rgba(0, 0, 0, 0.045) : Qt.rgba(1, 1, 1, 0.055) // iris-literal: Prism's own fills and scrims, scheme-aware above
-    readonly property color fillHover: root.light ? Qt.rgba(0, 0, 0, 0.075) : Qt.rgba(1, 1, 1, 0.09) // iris-literal: Prism's own fills and scrims, scheme-aware above
-    readonly property color fillPress: root.light ? Qt.rgba(0, 0, 0, 0.11) : Qt.rgba(1, 1, 1, 0.13) // iris-literal: Prism's own fills and scrims, scheme-aware above
+    readonly property color fill: root.glass && !IrisStyle.classicFills ? IrisStyle.materialRest(root.light ? 0.045 : 0.055, root.fillMaterial)
+        : root.light ? Qt.rgba(0, 0, 0, 0.045) : Qt.rgba(1, 1, 1, 0.055) // iris-literal: Prism's own fills and scrims, scheme-aware above
+    readonly property color fillHover: root.glass && !IrisStyle.classicFills ? IrisStyle.materialFill(root.light ? 0.075 : 0.09, root.fillMaterial)
+        : root.light ? Qt.rgba(0, 0, 0, 0.075) : Qt.rgba(1, 1, 1, 0.09) // iris-literal: Prism's own fills and scrims, scheme-aware above
+    readonly property color fillPress: root.glass && !IrisStyle.classicFills ? IrisStyle.materialFill(root.light ? 0.11 : 0.13, root.fillMaterial)
+        : root.light ? Qt.rgba(0, 0, 0, 0.11) : Qt.rgba(1, 1, 1, 0.13) // iris-literal: Prism's own fills and scrims, scheme-aware above
 
     readonly property color ink: IrisStyle.text
+    // Test glass over the least favourable wallpaper. Comparing the uncomposited RGB
+    // of a translucent card misses both the wallpaper and the alpha of the text.
+    readonly property color readingGround: root.glass ? root.step(root.light ? root.night : root.paper, root.canvas, root.veil) : root.canvas
+    function reads(c: color): bool {
+        return ColorUtils.contrastRatio(c, root.rail) >= 4.5 && ColorUtils.contrastRatio(c, root.readingGround) >= 4.5
+    }
     // Each step still reads at 4.5:1 on the card and the rail (his 11-19: legibility): what a row does, then captions
     // and numbers. A share of the ink over the card, moved toward the ink only as far as that needs.
     function legible(share: real): color {
         for (let at = share; at < 1; at += 0.04) {
-            const c = root.step(root.card, root.ink, at)
-            if (ColorUtils.contrastRatio(c, root.card) >= 4.5 && ColorUtils.contrastRatio(c, root.rail) >= 4.5) return c
+            const c = Qt.alpha(root.step(root.card, root.ink, at), 1)
+            if (root.reads(c) && ColorUtils.contrastRatio(c, root.card) >= 4.5) return c
         }
         return root.ink
     }
-    readonly property color ink2: root.legible(0.68)
+    readonly property color ink2: root.legible(0.76)
     readonly property color ink3: root.legible(0.52)
     // A page's name in the sidebar, near the text (omusic-app).
     readonly property color inkNav: root.legible(0.86)
@@ -107,24 +120,22 @@ Singleton {
 
     readonly property color accent: IrisStyle.accent
     readonly property color inkAccent: IrisStyle.inkOnAccent
+    readonly property color accentSolid: ColorUtils.ensureReadable(root.accent, root.solid, 3)
     // The accent as text on the side column ("where you are", his 11-10): the person's hue, walked toward the ink
     // until it reads at 4.5:1 on the rail, so a deep or a pale accent still names the open page.
-    readonly property color accentInk: {
-        const hue = Qt.color(root.accent)
-        for (let step = 0; step <= 10; step++) {
-            const ink = ColorUtils.mix(root.ink, hue, step / 10)
-            if (ColorUtils.contrastRatio(ink, root.rail) >= 4.5) return ink
-        }
-        return root.ink
-    }
+    readonly property color accentInk: root.inkOf(root.accent)
+    // Where a level or a switch's light begins: the accent sunk into its track.
+    readonly property color accentDeep: ColorUtils.applyAlpha(root.accent, root.light ? 0.4 : 0.3) // iris-literal: the accent before it is lit
     readonly property color accentPlate: root.wash(root.accent)
-    function wash(hue: color): color { return ColorUtils.applyAlpha(hue, root.light ? 0.13 : 0.16) } // iris-literal: a hue's quiet plate, Prism's own wash
+    function wash(hue: color): color { return Qt.alpha(hue, root.light ? 0.13 : 0.16) }
+    // The near end of a wash that fades along its line (PrismFade).
+    function washNear(hue: color): color { return ColorUtils.applyAlpha(hue, root.light ? 0.2 : 0.34) } // iris-literal: a hue's quiet plate, Prism's own wash
     function thread(hue: color): color { return ColorUtils.applyAlpha(hue, 0.32) } // iris-literal: a hue's guide line, Prism's own
     function inkOf(hue: color): color {
         const c = Qt.color(hue)
         for (let step = 0; step <= 10; step++) {
             const ink = ColorUtils.mix(root.ink, c, step / 10)
-            if (ColorUtils.contrastRatio(ink, root.rail) >= 4.5 && ColorUtils.contrastRatio(ink, root.canvas) >= 4.5) return ink
+            if (root.reads(ink)) return ink
         }
         return root.ink
     }
@@ -133,6 +144,8 @@ Singleton {
     // Art stays dark in every scheme, like a record sleeve: the hero, the player, the glass card.
     readonly property color night: "#08080a" // iris-literal: the refraction's black, the same in every scheme
     readonly property color paper: "#ffffff" // iris-literal: light on the art, the same in every scheme
+    // The accent on the night: a light scheme's deep accent, lifted until it glows there.
+    readonly property color glow: root.light ? IrisStyle.oklch(0.74, Math.min(root.chromaOf(root.accent), 0.15), IrisStyle.oklchHue(root.accent)) : root.accent
     // The numbers on a scene's parts and their name chip: smoke over the art, the same in every scheme (Options+).
     readonly property color spot: Qt.rgba(0.03, 0.03, 0.04, 0.72) // iris-literal: a disc over the scene, readable on light and dark art
     // A sheet over a picture (the profile, the player): the picture blurred through black smoke that holds white words.
@@ -165,7 +178,7 @@ Singleton {
         const bb = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
         return Math.sqrt(a * a + bb * bb)
     }
-    readonly property var artSources: [IrisStyle.baseAccent, IrisStyle.secondaryAccent, IrisStyle.wallpaperLight].map(c => Qt.color(c))
+    readonly property var artSources: [IrisStyle.accent, IrisStyle.secondaryAccent, IrisStyle.wallpaperTone].map(c => Qt.color(c))
     readonly property var artOrders: ({ blue: [0, 1, 2], violet: [0, 2, 1], pink: [1, 0, 2], green: [2, 0, 1], amber: [1, 2, 0],
         red: [2, 1, 0], teal: [2, 0, 1], indigo: [0, 2, 1], orange: [1, 0, 2], grey: [0, 1, 2], holo: [0, 1, 2] })
     function palette(name: string): var { return root.paletteAt(name, 0) }
@@ -190,8 +203,8 @@ Singleton {
     // cut into the card: dark, its lower lip catching light; light, its upper lip in shade. Solid layers, never a
     // gradient (his 11-07).
     readonly property real keyLip: 0 // his 11-15: keys stand flat, no stepped side
-    readonly property color keyQuiet: root.glass ? (root.light ? Qt.rgba(1, 1, 1, 0.7) : Qt.rgba(0.141, 0.141, 0.157, 0.72)) // iris-literal: a key's cap, smoke over glass
-        : root.light ? root.canvas : root.step(root.shellHigh, root.shellHighest, 0.6)
+    readonly property color keyQuiet: root.glass ? (IrisStyle.classicFills ? (root.light ? Qt.rgba(1, 1, 1, 0.7) : Qt.rgba(0.141, 0.141, 0.157, 0.72)) : IrisStyle.materialSheet(root.light ? root.step(root.shellSurface, "white", 0.70) : root.step(root.shellHigh, root.shellHighest, 0.6), root.light ? 0.70 : 0.56, root.fillMaterial)) // iris-literal: preserve the original Classic recipe
+        : root.light ? root.step(root.canvas, root.ink, 0.07) : root.step(root.shellHigh, root.shellHighest, 0.6)
     // A frosted face reads as what it lies on: the scheme's page under its share of white.
     function lum(c: color): real { return (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) * c.a + (root.light ? 0.95 : 0.05) * (1 - c.a) }
     function keyHover(face: color): color {

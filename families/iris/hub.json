@@ -1,7 +1,15 @@
 {
   "$schema": "../../schema/hub.schema.json",
-  "version": "2.33.170",
+  "version": "2.33.177",
   "changes": {
+    "2.33.177": ["Keep the Island clear of the wallpaper picker.", "Browse online pictures and live wallpapers from the gallery.", "Choose four more wallpaper transitions.", "Early experimental SDDM layout editor: save drafts without changing login; applying is opt-in.", "Load protected online wallpaper previews with the shared cache."],
+    "2.33.176": ["Choose pure black or soft Black app backgrounds independently of the shell.", "Preview the first iRiS desktop, personalize its layout and browse wallpapers inside Welcome, including at high display scales.", "Refresh widget backgrounds when changing glass materials.", "Give Control Center a distinct default icon while keeping custom icons (#365).", "Preserve saved themes and layout and refine the Design material selector."],
+    "2.33.175": ["Refine Prism settings controls and restore artwork across cover shapes, including late-loading images; synchronize Do Not Disturb."],
+    "2.33.174": ["Smoother visual feedback when selecting a login screen style in Prism settings."],
+    "2.33.173": ["Prism settings adapt to the wallpaper, with refreshed presets and clearer material previews.", "Smoother live wallpaper browsing. Breeze animates Glyph wallpapers independently of optional pointer effects."],
+    "2.33.172": ["Compact Island Dashboard with native segmented navigation, stable width and location privacy.", "Shared desktop editing, wallpaper transitions and material refinements.", "Reduce hidden Settings work, repeated resource delegates and wallpaper rendering work.", "Native GPU screen recorder settings and consistent dock reflow."],
+    "2.33.171": ["Open author profiles and item-specific support links from the Hub.", "Jay: adaptive Island, dock, cards, notices and native compositor settings.", "Keep feedback beside open bubble cards and show unavailable levels as a dash.", "Share common Settings translations with the base.", "Review new permissions and network destinations before updating Hub items; other updates can proceed.",
+    "Bound anime cover decodes and show floating windows in workspace cards (#351, #352)."],
     "2.33.170": ["Pieces uses consistent spacing on the iRiS layout grid; live wallpaper materials follow Glyph."],
     "2.33.169": [
       "Pieces: live placement map, search, category filters and distinct add, inspect and remove actions",
@@ -416,7 +424,7 @@
     "google.com",
     "startpage.com"
   ],
-  "minInir": "3.1.2",
+  "minInir": "3.2.1",
   "provides": "modules/iris",
   "preview": "preview.webp"
 }

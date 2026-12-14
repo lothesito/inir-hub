@@ -5,7 +5,9 @@
   "summary": "Windows 11 for people who want it: taskbar, Start, Action Center.",
   "tagline": "Taskbar, Start menu, Action Center and notification center.",
   "icon": "grid_view",
-  "version": "2.34.46",
+  "art": "panes",
+  "glyph": "tile",
+  "version": "2.34.52",
   "provides": "modules/waffle",
   "parts": {
     "critical": "critical/ShellWaffleCriticalPanels.qml",
@@ -117,6 +119,18 @@
     "taskbarSorting": true
   },
   "settings": {
+    "loginClock": {
+      "key": "waffles.lock.clock"
+    },
+    "loginBlur": {
+      "key": "waffles.lock.blur"
+    },
+    "loginDim": {
+      "key": "waffles.lock.dim"
+    },
+    "loginFontScale": {
+      "key": "waffles.theming.font.scale"
+    },
     "wallpaper": {
       "key": "waffles.background"
     },

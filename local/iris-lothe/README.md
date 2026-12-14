@@ -1,12 +1,15 @@
 # iRiS local
 
-Estos cambios son para un fork personal de iNiR Hub. Parten del commit `71212db` de `snowarch/inir-hub` y de iRiS 2.33.170.
+Estos cambios son para un fork personal de iNiR Hub. La rama integra iRiS 2.33.177 de `snowarch/inir-hub` en `edfd44b`.
+El instalador también admite el diseño anterior de iRiS 2.33.170 en `71212db`.
 El parche de geometría viene del [cambio oficial de snowarch](https://github.com/snowarch/inir-hub/commit/ceb3f1b3ae1b790d60ee01a806c203f1c365301f).
 
 ## Cómo se actualiza
 
 El temporizador de usuario consulta la rama estable de iNiR y el catálogo oficial del Hub cada seis horas.
 Tiene hasta diez minutos de margen. Si la sesión está bloqueada o iNiR no responde, aplaza la instalación.
+Los módulos que requieren revisión de permisos o que carecen de una fuente disponible quedan pendientes en el Hub.
+El temporizador nunca aprueba permisos. Si otra actualización sigue pendiente, comprueba los ajustes de iRiS antes de informar del error.
 El instalador oficial puede reiniciar iNiR al cambiar la versión. El temporizador omite la instalación de dependencias del sistema.
 
 La copia limpia de iNiR vive en `~/.local/share/iris-lothe/official`. La primera actualización completa puede registrar esa ruta en `version.json`.
@@ -15,6 +18,13 @@ Los cambios de otros repositorios locales quedan fuera. El temporizador nunca pu
 Antes de iniciar iNiR, el ajuste de systemd prueba los parches sobre una copia temporal de los módulos instalados.
 Omite los parches ya incorporados. Si un parche entra en conflicto, deja intactos los archivos recibidos del Hub.
 Guarda las versiones anteriores en `~/work/_backups/AAAA-MM/iris-lothe/`. El registro de usuario muestra los errores.
+
+### Cambios en iRiS 2.33.177
+
+La versión oficial ya reserva el espacio de desplazamiento y elige un solo efecto para el vidrio de los widgets.
+Con `IrisThemeStage.qml` presente, el instalador usa los parches `177-gallery`, `177-island` y `177-blur` para las partes que cambiaron.
+La galería conserva la proporción nueva y comparte el tamaño de decodificación entre las tarjetas visibles.
+Otras vistas conservan su tamaño original. El nuevo panel de tipo dashboard se carga solo al abrirlo.
 
 ## Consultar el estado
 
@@ -58,6 +68,9 @@ python3 test_gallery.py
 python3 test_idle.py
 python3 test_glass.py
 python3 test_blur.py
+python3 test_controls.py
+python3 test_open.py
+python3 test_icons.py
 python3 test_overlay.py
 python3 test_update.py
 ```
@@ -127,7 +140,7 @@ Comprueba la primera apertura, el cambio de lista, la edición, los controles de
 
 ## Apertura del reloj
 
-El parche `80-clock-open.patch` prepara el panel central de Halo cuando iNiR termina el arranque diferido.
+El parche de la isla prepara el panel central de Halo cuando iNiR termina el arranque diferido.
 Solo lo conserva si la isla agrupada está visible en la pantalla activa y el reloj abre el escritorio.
 Al ocultarlo, iRiS conserva los objetos del panel en memoria. Los módulos personalizados deben detener sus consultas cuando el panel está cerrado.
 El centro de control y las otras páginas conservan su plazo de ocho segundos tras la interacción.
@@ -141,4 +154,5 @@ El parche `90-icons.patch` evita que el dock y el buscador repitan la misma bús
 iRiS sigue dando prioridad al icono que declara cada aplicación. Si falta, guarda el resultado de la búsqueda alternativa.
 Conserva hasta 64 resultados en memoria. Los descarta cuando cambia el catálogo de aplicaciones, la configuración de búsqueda o el tema de iconos.
 
+Si el catálogo no encuentra nada, iRiS usa el icono genérico sin repetir la búsqueda en el servicio de temas.
 La primera búsqueda de una aplicación desconocida aún puede tardar. `python3 test_icons.py` comprueba la reutilización, los cambios de catálogo y tema, y el límite de memoria.

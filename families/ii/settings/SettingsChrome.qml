@@ -46,6 +46,8 @@ Item {
 
     // ── Design: one lever in both chromes, the kit follows through SettingsMaterialPreset ──
     readonly property bool classic: (Config.options?.material?.settingsUi?.design ?? "expressive") === "classic"
+    readonly property bool compact: (Config.options?.material?.settingsUi?.density ?? "comfortable") === "compact"
+    readonly property string navigationWidth: Config.options?.material?.settingsUi?.navigationWidth ?? "auto"
     Binding {
         target: SettingsMaterialPreset
         property: "classic"
@@ -402,27 +404,15 @@ Item {
         }
     }
 
-    // ── Each page's colour: fixed hues, so a page is found by colour and place before its name is read ──
-    readonly property var _pageHues: ({
-        "quick": "blue", "hub": "orange", "themes": "purple", "effects": "teal", "wallpaper": "pink",
-        "widgets": "yellow", "ricelin": "green", "bar": "orange", "iris": "pink", "shell-layout": "blue",
-        "orbit": "purple", "panels": "green", "waffle-style": "blue", "dock": "teal", "sidebars": "yellow",
-        "dashboard": "blue", "workspace-strip": "purple", "modules": "yellow", "compositor": "blue",
-        "monitors": "teal", "system": "gray", "services": "teal", "tools": "orange", "autostart": "green",
-        "ai": "yellow", "mascot": "pink", "advanced": "gray", "arrange": "gray", "shortcuts": "purple",
-        "about": "gray"
-    })
-    readonly property var _hueColors: root.dark ? ({
-        "blue": ["#a8c7fa", "#062e6f"], "green": ["#a8dab5", "#0d3b1f"], "orange": ["#ffb68a", "#4a1f00"],
-        "pink": ["#ffb0c8", "#4a0b26"], "purple": ["#d0bcff", "#2a1360"], "yellow": ["#f2d675", "#3a2f00"],
-        "teal": ["#8ed0d0", "#003737"], "gray": ["#c4c7c5", "#2d312f"]
-    }) : ({
-        "blue": ["#d3e3fd", "#041e49"], "green": ["#c4eed0", "#072711"], "orange": ["#ffdbc9", "#331200"],
-        "pink": ["#ffd8e4", "#3e001d"], "purple": ["#e9ddff", "#22005d"], "yellow": ["#ffe08b", "#241a00"],
-        "teal": ["#b2f0ef", "#002020"], "gray": ["#e1e3e1", "#191c1b"]
-    })
-    function hueOf(key: string): var {
-        return root._hueColors[root._pageHues[key] ?? "gray"] ?? root._hueColors["gray"]
+    // ── Each chapter's colour: one walk from the accent to its third colour, a step per group, shared by its pages ──
+    readonly property var chapterOf: {
+        const out = {}
+        root.navGroups.forEach((group, index) => { for (const page of group.pages) out[page.key] = index })
+        return out
+    }
+    function chapterTone(key: string): color {
+        const last = Math.max(1, root.navGroups.length - 1)
+        return ColorUtils.mix(Appearance.m3colors.m3tertiary, Appearance.m3colors.m3primary, (root.chapterOf[key] ?? 0) / last)
     }
 
     component PageBadge: Rectangle {
@@ -431,18 +421,18 @@ Item {
         property string icon: ""
         property real iconRotation: 0
         property int size: 30
-        readonly property var hue: root.hueOf(badge.pageKey)
+        readonly property color tone: root.chapterTone(badge.pageKey)
         implicitWidth: badge.size
         implicitHeight: badge.size
         radius: badge.size / 2
-        color: badge.hue[0]
+        color: ColorUtils.atTone(badge.tone, root.dark ? 80 : 88)
         MaterialSymbol {
             anchors.centerIn: parent
             text: badge.icon
             iconSize: Math.round(badge.size * 0.56)
             fill: 1
             rotation: badge.iconRotation
-            color: badge.hue[1]
+            color: ColorUtils.atTone(badge.tone, 18)
         }
     }
 
@@ -515,7 +505,7 @@ Item {
         radius: height / 2
         color: searchField.activeFocus ? SettingsMaterialPreset.controlHoverColor : SettingsMaterialPreset.controlColor
         border.width: searchField.activeFocus ? 2 : 0
-        border.color: SettingsMaterialPreset.subheaderColor
+        border.color: SettingsMaterialPreset.accentColor
         // The key hint is the first thing to go when the words would run into it (a large text scale).
         readonly property bool hintFits: 14 + 20 + 10 + searchHint.implicitWidth + 12 + keyHintChip.implicitWidth + 6 + 8 <= searchBox.width
 
@@ -762,7 +752,10 @@ Item {
             Item {
                 id: navPane
                 Layout.fillHeight: true
-                Layout.preferredWidth: root.classic ? (root.navEditMode ? 228 : 180) : (root.navEditMode ? 340 : 280)
+                Layout.preferredWidth: Math.min(root.width * 0.38,
+                    (root.classic ? (root.navigationWidth === "wide" ? 240 : root.navigationWidth === "narrow" ? 160 : 180)
+                        : (root.navigationWidth === "wide" ? 320 : root.navigationWidth === "narrow" ? 220 : 280))
+                    + (root.navEditMode ? 60 : 0))
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -878,7 +871,7 @@ Item {
                                         font.weight: root.classic ? Font.DemiBold : Font.Medium
                                         font.capitalization: root.classic ? Font.AllUppercase : Font.MixedCase
                                         font.letterSpacing: root.classic ? 1.1 : 0
-                                        color: root.classic ? SettingsMaterialPreset.subheaderColor : SettingsMaterialPreset.supportingColor
+                                        color: root.classic ? SettingsMaterialPreset.accentColor : SettingsMaterialPreset.supportingColor
                                         opacity: root.classic ? 0.85 : 1
                                         elide: Text.ElideRight
                                     }
@@ -893,7 +886,7 @@ Item {
                                             readonly property bool first: navItem.index === 0
                                             readonly property bool last: navItem.index === navGroup.modelData.pages.length - 1
                                             Layout.fillWidth: true
-                                            implicitHeight: root.classic ? Math.round(34 * Appearance.fontSizeScale) : 42
+                                            implicitHeight: Math.round((root.classic ? (root.compact ? 30 : 34) : (root.compact ? 36 : 42)) * Appearance.fontSizeScale)
                                             pressScaleEnabled: false
                                             focusRingInward: true
                                             // the chosen page morphs fully round (M3 Expressive's selected list item); classic: a pill
@@ -941,7 +934,7 @@ Item {
                                                     text: navItem.modelData.icon ?? ""
                                                     iconSize: 18
                                                     rotation: navItem.modelData.iconRotation ?? 0
-                                                    color: navItem.current ? SettingsMaterialPreset.subheaderColor : SettingsMaterialPreset.supportingColor
+                                                    color: navItem.current ? SettingsMaterialPreset.accentColor : SettingsMaterialPreset.supportingColor
                                                 }
                                                 StyledText {
                                                     Layout.fillWidth: true
@@ -1201,7 +1194,7 @@ Item {
                                 text: result.page.icon ?? "settings"
                                 iconSize: 20
                                 rotation: result.page.iconRotation ?? 0
-                                color: result.toggled ? Appearance.colors.colOnSecondaryContainer : SettingsMaterialPreset.subheaderColor
+                                color: result.toggled ? Appearance.colors.colOnSecondaryContainer : SettingsMaterialPreset.accentColor
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -1283,7 +1276,7 @@ Item {
                     radius: SettingsMaterialPreset.tileOuterRadius + 3
                     color: "transparent"
                     border.width: 3
-                    border.color: SettingsMaterialPreset.subheaderColor
+                    border.color: SettingsMaterialPreset.accentColor
                     opacity: 0
                     SequentialAnimation {
                         id: landedFade

@@ -978,7 +978,7 @@ ContentPage {
                                         StyledText {
                                             text: Translation.tr("Change wallpaper")
                                             font.pixelSize: Appearance.font.pixelSize.small
-                                            color: Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer
+                                            color: Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer
                                             Behavior on color {
                                                 enabled: Appearance.animationsEnabled
                                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -1110,7 +1110,7 @@ ContentPage {
                                     Config.setNestedValue("appearance.wallpaperTheming.useBackdropForColors", checked)
                                     // Regenerate on both ON and OFF when backdrop has a custom wallpaper
                                     if (!(Config.options?.background?.backdrop?.useMainWallpaper ?? true)) {
-                                        Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch"])
+                                        Quickshell.execDetached([...Directories.wallpaperSwitchCommand, "--noswitch"])
                                     }
                                 }
                             }
@@ -1250,6 +1250,28 @@ ContentPage {
                     onEditingFinished: Config.setNestedValue("wallpapers.directory", text)
                 }
             }
+
+            // The catalogs the wallpaper picker lists beside the folders (`wallhaven.sources`); live ones are videos.
+            ContentSubsection {
+                visible: Config.options?.wallhaven?.enable ?? true
+                title: Translation.tr("Online sources")
+                tooltip: Translation.tr("The picker lists only these. Live ones are videos.")
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Repeater {
+                        model: Wallhaven.wallpaperProviderIds
+                        FilterChip {
+                            required property string modelData
+                            text: Wallhaven.providerName(modelData)
+                            chipIcon: Wallhaven.isLive(modelData) ? "motion_photos_on" : "image"
+                            selected: Wallhaven.pickedProviderIds.includes(modelData)
+                            onClicked: Wallhaven.setPicked(modelData, !selected)
+                        }
+                    }
+                }
+            }
         }
     }
         }
@@ -1375,6 +1397,9 @@ ContentPage {
                             case "inirFracture": return Translation.tr("Glass Fracture shifts large screen fragments outward before resolving cleanly into the next wallpaper.")
                             case "inirInk":      return Translation.tr("Sumi Wash reveals the next wallpaper through an irregular ink-like front with a muted monochrome edge.")
                             case "inirPrism":    return Translation.tr("Prism Slices resolves the next wallpaper through staggered refractive strips with restrained chromatic edges.")
+                            case "photoCutout":  return Translation.tr("Editorial cutout with layered colour and a photographic reveal.")
+                            case "cropRelay":    return Translation.tr("Moving photographic crops carry the new image across the screen.")
+                            case "softWarp":     return Translation.tr("A subtle fluid distortion blends both wallpapers.")
                             case "shaderRandom": return Translation.tr("Chooses a different internal shader for each wallpaper change.")
                             }
                         }
@@ -1443,7 +1468,14 @@ ContentPage {
                             { displayName: Translation.tr("Shatter"), icon: "broken_image", value: "shatter" },
                             { displayName: Translation.tr("iNiR Melt"), icon: "waterfall_chart", value: "inirMelt" },
                             { displayName: Translation.tr("Glass Fracture"), icon: "deployed_code", value: "inirFracture" },
-                            { displayName: Translation.tr("Sumi Wash"), icon: "ink_highlighter", value: "inirInk" }
+                            { displayName: Translation.tr("Sumi Wash"), icon: "ink_highlighter", value: "inirInk" },
+                            { displayName: Translation.tr("Photo Cutout"), icon: "photo_filter", value: "photoCutout" },
+                            { displayName: Translation.tr("Crop Relay"), icon: "crop", value: "cropRelay" },
+                            { displayName: Translation.tr("Soft Warp"), icon: "water", value: "softWarp" },
+                            { displayName: Translation.tr("Film Gate"), icon: "movie", value: "filmGate" },
+                            { displayName: Translation.tr("Silk Fold"), icon: "layers", value: "silkFold" },
+                            { displayName: Translation.tr("Glass Tide"), icon: "water", value: "glassTide" },
+                            { displayName: Translation.tr("Orbit Print"), icon: "donut_large", value: "orbitPrint" }
                         ] },
                         { name: Translation.tr("Random"), options: [
                             { displayName: Translation.tr("Random"), icon: "casino", value: "random" },
@@ -1536,15 +1568,16 @@ ContentPage {
                 }
                 icon: "timer"
                 text: Translation.tr("Transition duration (ms)")
-                value: Config.options?.background?.transition?.duration ?? 800
-                from: 200
-                to: 3000
+                value: Config.options?.background?.transition?.duration ?? 0
+                specialValueText: Translation.tr("Automatic")
+                from: 0
+                to: 6000
                 stepSize: 100
                 onValueModified: {
                     Config.setNestedValue("background.transition.duration", value);
                 }
                 StyledToolTip {
-                    text: Translation.tr("How long the transition takes in milliseconds. Ignored for 'Simple' and 'None' modes; shader transitions use this duration directly.")
+                    text: Translation.tr("How long the wallpaper transition takes")
                 }
             }
 
@@ -2282,7 +2315,7 @@ ContentPage {
                         Config.setNestedValue("appearance.wallpaperTheming.useBackdropForColors", checked)
                         // Regenerate on both ON and OFF when backdrop has a custom wallpaper
                         if (!(Config.options?.background?.backdrop?.useMainWallpaper ?? true)) {
-                            Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch"])
+                            Quickshell.execDetached([...Directories.wallpaperSwitchCommand, "--noswitch"])
                         }
                     }
                     StyledToolTip {

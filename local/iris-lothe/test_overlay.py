@@ -37,7 +37,12 @@ with tempfile.TemporaryDirectory() as root:
             (plugin/name).write_bytes(data)
 
     stock = {name: subprocess.check_output(['git', 'show', '71212dbceded6525e54ba1fe66fede80228823a8:families/iris/'+name], cwd=src) for name in names}
-    expected = {name: (src / 'families/iris' / name).read_bytes() for name in names}
+    expected = {name: subprocess.check_output(['git', 'show',
+        '975b481a291757957a12e49aad618ce948f326d7:families/iris/'+name], cwd=src) for name in names}
+    deploy(stock)
+    # The catalog miss fix also applies to the older family, whose other glyphs differ.
+    subprocess.run(['git', 'apply', '-p3', '--no-index', base/'90-icons.patch'], cwd=plugin, check=True)
+    expected['pieces/IrisPieces.qml'] = (plugin/'pieces/IrisPieces.qml').read_bytes()
     deploy(stock)
     run('check')
     assert snapshot() == stock
@@ -81,10 +86,14 @@ with tempfile.TemporaryDirectory() as root:
         ['git', 'show', '036c0e502fa547ae876aceec1c4064f8d98c86ba:local/iris-lothe/50-glass.patch'], cwd=src))
     glass = (*idle, prior)
     controls = (*idle, '50-glass.patch', '60-blur.patch', '70-controls.patch')
+    previous_icons = home/'previous-icons.patch'
+    previous_icons.write_bytes(subprocess.check_output(
+        ['git', 'show', '975b481a291757957a12e49aad618ce948f326d7:local/iris-lothe/90-icons.patch'], cwd=src))
     for old_files, patches in ((names[:3], initial), (names[:6], idle), (names[:8], glass),
                                (names[:9], (*glass, '60-blur.patch')),
                                (names[:9], (*idle, '50-glass.patch', '60-blur.patch')),
-                               (names[:11], controls), (names[:11], (*controls, '80-clock-open.patch'))):
+                               (names[:11], controls), (names[:11], (*controls, '80-clock-open.patch')),
+                               (names, (*controls, '80-clock-open.patch', previous_icons))):
         deploy(stock)
         for patch in patches:
             subprocess.run(['git', 'apply', '-p3', '--no-index', base/patch], cwd=plugin, check=True)
@@ -101,3 +110,21 @@ with tempfile.TemporaryDirectory() as root:
         run('restore')
         assert snapshot() == stock
         print('PASS upgrade and restore from', len(old_files), 'files')
+
+    # Replace all files as the Hub does, leaving a stale record from the old layout.
+    deploy(stock)
+    run('apply')
+    names += ('edit/IrisThemeStage.qml',)
+    stock = {name: subprocess.check_output(['git', 'show',
+        'edfd44bcd7a6761308c28aaae3155e9fa5177c11:families/iris/'+name], cwd=src) for name in names}
+    expected = {name: (src / 'families/iris' / name).read_bytes() for name in names}
+    deploy(stock)
+    run('check')
+    assert snapshot() == stock
+    run('apply')
+    assert snapshot() == expected
+    run('status')
+    run('apply')
+    run('restore')
+    assert snapshot() == stock
+    print('PASS 2.33.170 to 2.33.177 / repeat / restore exact new originals')

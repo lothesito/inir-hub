@@ -81,7 +81,7 @@ Item {
     }
     function usable(kind: string): bool {
         if (kind === "|" || IrisPieces.barOwn.some(piece => piece.id === kind)) return true
-        if (kind === "workspaces") return CompositorService.isNiri && !zones.taken(kind)
+        if (kind === "workspaces") return (CompositorService.isNiri || CompositorService.jayWorkspaceReady) && !zones.taken(kind)
         return IrisPieces.extraIds.includes(kind) && IrisPieces.available(kind) && !zones.taken(kind)
     }
     readonly property var liveEntries: {
@@ -517,19 +517,33 @@ Item {
         height: zones.lane
         rotation: zones.vertical ? 90 : 0
         sourceComponent: AudioVisualizerLayer {
+            id: field
+            readonly property real pitch: Math.max(zones.d * 5, zones.length / 320)
             active: true
-            CavaProcess { id: samples; active: spectrum.active }
+            CavaProcess { id: samples; active: spectrum.active; sampleCount: Math.round(zones.length / field.pitch) }
             points: samples.points
             normalizationCeiling: samples.normalizationCeiling
             visualizerType: spectrum.mode
             spectrumColor: IrisStyle.visualizerTint(zones.island.artTint)
-            spectrumColors: [spectrumColor, IrisStyle.secondaryAccent]
+            spectrumColors: [spectrumColor]
             spectrumOpacity: 0.28
             organicOpacity: spectrumOpacity
-            barSpacing: zones.d * 2
-            barRadius: IrisStyle.radiusChip
-            pixelsPerBar: zones.d * 12
+            barsOrigin: "capsule"
+            barMinHeight: 0
+            barSpacing: field.pitch - zones.d * 3
+            barRadius: zones.d * 1.5
+            pixelsPerBar: field.pitch
             waveMode: "line"
+            lineWidth: Math.max(1.5, 1.6 * zones.d)
+            startTaper: zones.length * 0.12
+            endTaper: zones.length * 0.12
+            organicPresentationMode: 3
+            organicScreenEdge: ["bottom", "left"].includes(zones.island.edge) ? 2 : 0
+            organicStretchToHost: true
+            organicOverscan: 1
+            organicIdleMotion: 0
+            startOpacity: spectrum.mode === "organic" ? 0 : 1
+            endOpacity: startOpacity
         }
     }
 
@@ -846,6 +860,11 @@ Item {
             property var backdrop: null
             readonly property color ink: strip.light ? IrisStyle.inkOnLight : IrisStyle.text
             readonly property var list: {
+                if (CompositorService.isJay)
+                    return CompositorService.jayWorkspacesOnOutput(zones.screenName).map(ws => ({
+                        id: ws.id, active: ws.is_active, urgent: ws.is_urgent ?? false, canActivate: ws.canActivate,
+                        used: (CompositorService.jayWorkspaceWindows(zones.screenName, ws.id)?.length ?? 0) > 0
+                    }))
                 const all = (NiriService.allWorkspaces ?? []).filter(ws => ws.output === zones.screenName)
                     .sort((a, b) => a.idx - b.idx)
                 const windows = NiriService.windows ?? []
@@ -861,8 +880,13 @@ Item {
             implicitHeight: strip.list.length === 0 ? 0 : zones.vertical ? dots.implicitHeight + 2 * strip.pad : zones.pieceSize
             function step(by: int): void {
                 const at = strip.list.findIndex(ws => ws.active)
+                if (at < 0 && CompositorService.isJay) return
                 const next = strip.list[Math.max(0, Math.min(strip.list.length - 1, at + by))]
-                if (next && !next.active) NiriService.switchToWorkspaceById(next.id)
+                if (next && !next.active) strip.activate(next)
+            }
+            function activate(ws: var): void {
+                if (CompositorService.isJay) CompositorService.activateJayWorkspaceOnOutput(zones.screenName, ws.id)
+                else NiriService.switchToWorkspaceById(ws.id)
             }
             property real wheel: 0
             WheelHandler {
@@ -920,7 +944,10 @@ Item {
                             Behavior on color { ColorAnimation { duration: IrisStyle.duration(140); easing.type: IrisStyle.feedbackEasing } }
                         }
                         HoverHandler { id: spaceHover; enabled: !zones.arranging; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: if (!space.modelData.active) NiriService.switchToWorkspaceById(space.modelData.id) }
+                        TapHandler {
+                            enabled: !CompositorService.isJay || space.modelData.canActivate
+                            onTapped: if (!space.modelData.active) strip.activate(space.modelData)
+                        }
                     }
                 }
             }
@@ -937,6 +964,9 @@ Item {
             property bool light: false
             property var backdrop: null
             readonly property var window: {
+                if (typeof CompositorService.activeWindowOnOutput === "function")
+                    return CompositorService.activeWindowOnOutput(zones.screenName)
+                if (!CompositorService.isNiri) return null
                 const ws = (NiriService.allWorkspaces ?? []).find(w => w.output === zones.screenName && w.is_active)
                 if (!ws) return null
                 const onWorkspace = (NiriService.windows ?? []).filter(w => w.workspace_id === ws.id)

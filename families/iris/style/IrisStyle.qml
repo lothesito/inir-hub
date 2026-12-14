@@ -532,12 +532,12 @@ QtObject {
         const c = Qt.color(root.washi?.materials?.[name] ?? "#000000")
         return root.mono && ["black", "graphite"].includes(name) ? root.neutral(c) : c
     }
-    readonly property string materialName: root.followsTheme ? "theme" : String(root.theme?.surface ?? "black")
+    readonly property string materialName: IrisDesign.chosenSurface || (root.followsTheme ? "theme" : String(root.theme?.surface ?? "wallpaper"))
     // What each scheme calls its materials (Settings, the previews): the three stored names stay black, graphite, midnight.
     readonly property var materialLabels: root.ink ? ({ black: "Washi", graphite: "Kraft", midnight: "Mist" })
         : root.light ? ({ black: "Snow", graphite: "Silver", midnight: "Sky" }) : ({ black: "Black", graphite: "Graphite", midnight: "Midnight" })
     function materialLabel(name: string): string {
-        return root.materialLabels[name] ?? (name === "wallpaper" ? "Wallpaper" : name === "theme" ? "Theme" : name)
+        return name === "design" ? IrisDesign.name : root.materialLabels[name] ?? (name === "wallpaper" ? "Wallpaper" : name === "theme" ? "Theme" : name)
     }
     readonly property color surfaceOpaque: root.role("surface", "#000000")
     readonly property color darkSurfaceOpaque: Qt.color(root.washiDark?.materials?.[root.materialName] ?? "#000000")
@@ -552,7 +552,7 @@ QtObject {
     readonly property color bodySurface: root.surfaceOpaque
 
     readonly property var glassOptions: root.appearance?.glass ?? ({})
-    // Off is the flat plate, the factory's (his 11-07: flat and black, or Niri's blur; Niri's cost 7-8x its CPU in motion).
+    // The flat plate follows the selected material without requiring compositor blur.
     // Liquid is the shell's own lens over the wallpaper; on Rin it is the compositor's, which bends the windows too.
     readonly property string glassMode: String(root.glassOptions?.mode ?? "")
     readonly property string glassRequested: root.glassMode === "liquid" && CompositorService.isRin ? "compositor"
@@ -612,7 +612,10 @@ QtObject {
     // changes with every window behind it; an app window is opaque, so it wears the paper the frost is held to.
     readonly property string appsOutput: String(Quickshell.screens[0]?.name ?? "")
     readonly property bool appsSurfaceReady: true
-    readonly property color appsSurface: root.surfaceOpaque
+    // Black keeps its true shell paper; opaque app windows keep the solver's readable night floor.
+    // A fixed Design still owns its paper and must not inherit a different solver surface.
+    readonly property color appsSurface: root.scheme === "dark" && root.materialName === "black"
+        && !IrisDesign.roles(root.scheme)?.surface ? Qt.color(root.washi?.apps?.background ?? root.surfaceOpaque.toString()) : root.surfaceOpaque
     readonly property color bodyTint: root.glassy ? ColorUtils.applyAlpha(root.surfaceOpaque, root.glassTint) : root.bodySurface
     readonly property color bodyScrim: root.bodyTint
     // iris-literal: the field paints every body with its own soft edge; an opaque chassis on top drew a harder, stair-stepped one. Not 0: a transparent ClippingRectangle stops painting.
@@ -771,14 +774,24 @@ QtObject {
             stops: [at(-0.07, 0.9, 0.58), at(0, 0.9, 0.7), at(0.04, 0.6, 0.88), at(0.45, 0.8, 0.62), at(0.6, 0.7, 0.5)] }
     }
     readonly property var leakPalette: root.leakColours(root.leakGrade)
-    function accentTone(t: real): color {
+    // How far round the wheel the accent's tones go, toward the highlight.
+    readonly property real accentSpan: {
         const a = Qt.color(root.accent)
         const h = Qt.color(root.secondaryAccent)
-        if (a.hslHue < 0 || a.hslSaturation < 0.1) return a
         const toward = h.hslHue < 0 || h.hslSaturation < 0.1 ? a.hslHue + 0.12 : h.hslHue
         const arc = ((toward - a.hslHue + 1.5) % 1) - 0.5
-        const span = (arc < 0 ? -1 : 1) * Math.max(0.08, Math.min(0.18, Math.abs(arc)))
-        return Qt.hsla((a.hslHue + span * Math.max(0, Math.min(1, t)) + 1) % 1, a.hslSaturation, a.hslLightness, 1)
+        return (arc < 0 ? -1 : 1) * Math.max(0.08, Math.min(0.14, Math.abs(arc)))
+    }
+    function isAccentTone(c: color): bool {
+        const from = (((c.hslHue - Qt.color(root.accent).hslHue) * Math.sign(root.accentSpan) + 1.5) % 1) - 0.5
+        return from > -0.015 && from < Math.abs(root.accentSpan) + 0.015
+    }
+    function accentTone(t: real): color {
+        const a = Qt.color(root.accent)
+        if (a.hslHue < 0 || a.hslSaturation < 0.1) return a
+        const span = root.accentSpan
+        // As light to the eye as the accent: at one HSL lightness a blue's neighbour is a glaring cyan.
+        return ColorUtils.atTone(Qt.hsla((a.hslHue + span * Math.max(0, Math.min(1, t)) + 1) % 1, a.hslSaturation, a.hslLightness, 1), ColorUtils.toneOf(a))
     }
     // iris-literal: where the light falls, as three soft shapes: centre in the output's uv and radii in output heights
     // (`at`), rotation, intensity, a ring's width (0: filled) and how much brighter its top is (`form`), and where on the
@@ -891,13 +904,15 @@ QtObject {
     // On paper a group is a faint well of the ink, the same step the solid ramp takes (washi darkens, it never greys);
     // at night a faint lift of the ink. Sheer over glass and over a textured material (Afterglow, Light leak).
     readonly property color surfaceHigh: root.glassy || root.textured
-        ? ColorUtils.applyAlpha(root.light ? root.text : root.fillInk, root.fillAlpha(root.light ? 0.06 : 0.07))
+        ? (root.classicFills || root.fillMaterial === "solid") && root.light ? ColorUtils.applyAlpha(root.text, root.fillAlpha(0.06))
+            : root.glassy ? root.materialGroup : root.materialRest(0.07, root.fillMaterial)
         : root.tinted(root.surfaceHighOpaque, 0.16)
     readonly property color surfaceHighest: root.glassy || root.textured
-        ? ColorUtils.applyAlpha(root.light ? root.text : root.fillInk, root.fillAlpha(root.light ? 0.1 : 0.12))
+        ? (root.classicFills || root.fillMaterial === "solid") && root.light ? ColorUtils.applyAlpha(root.text, root.fillAlpha(0.1))
+            : root.materialRest(root.light ? 0.1 : 0.12, root.fillMaterial)
         : root.tinted(root.surfaceHighestOpaque, 0.2)
     // What sits raised on a group (a segmented thumb): the brighter step in the dark, a lit plate on paper.
-    readonly property color raised: root.light ? ColorUtils.applyAlpha(root.litLayer, root.glassy ? 0.86 : 1) : root.fillHover
+    readonly property color raised: root.light ? (root.classicFills ? ColorUtils.applyAlpha(root.litLayer, root.glassy ? 0.86 : 1) : root.materialSheet(root.litLayer, root.glassy ? 0.72 : 1, root.fillMaterial)) : root.fillHover
     readonly property color field: root.surfaceHighest
     // Sumi on paper, paper white at night: the paper's own hue, 7:1 on its deepest group.
     readonly property color text: root.role("text", "#f5f5f7")
@@ -1136,9 +1151,8 @@ QtObject {
     // the highlight is. Over imagery (the lock) the night palette's.
     readonly property color wallpaperTone: root.mono ? root.text : Qt.color(root.highlights.wallpaper ?? root.wallpaperLight)
     readonly property color wallpaperOnMedia: root.mono ? root.mediaInk : Qt.color(root.washiDark?.highlights?.wallpaper ?? root.wallpaperLight)
-    // A wallpaper or theme accent already is the apps' palette.
+    // Sharing is an independent opt-in, including wallpaper and theme accents.
     readonly property bool appsShareAccent: Boolean(root.appearance?.accentForApps ?? true)
-        && !["theme", "wallpaper"].includes(root.accentChoice)
     readonly property color appsAccent: root.baseAccent
     readonly property string auraName: ["off", "subtle", "vivid"].includes(root.appearance?.aura ?? "")
         ? root.appearance.aura : "subtle"
@@ -1224,8 +1238,120 @@ QtObject {
     readonly property color fillInk: root.afterglow && !root.light
         ? ColorUtils.mix(Qt.color(root.afterglowPalette.light), root.text, 0.5 * root.afterglowAtmosphere)
         : root.tinted(root.role("fillInk", root.text.toString()), 0.22)
-    readonly property color fillQuiet: ColorUtils.applyAlpha(root.fillInk, root.fillAlpha(0.08))
-    readonly property color fill: ColorUtils.applyAlpha(root.fillInk, root.fillAlpha(0.12))
+    readonly property string fillStyle: {
+        const value = String(root.glassOptions?.fillStyle ?? "adaptive")
+        return ["classic", "chromatic", "adaptive", "smoked"].includes(value) ? value : "adaptive"
+    }
+    readonly property bool classicFills: root.fillStyle === "classic"
+    readonly property string fillMaterial: !root.glassy ? "solid"
+        : root.liquidGlass || root.rinLiquid ? "liquid" : root.glassCompositor ? "blur" : "glass"
+    readonly property color materialPigment: {
+        const seed = root.baseAccent
+        const [l, c, h] = root.oklchOf(seed)
+        if (root.mono || root.fixedRoles.fillInk !== undefined || c < 0.025) return root.fillInk
+        const [, baseC, baseH] = root.oklchOf(root.surfaceOpaque)
+        const hue = baseC > 0.035 ? baseH : h
+        return root.oklch(root.light ? Math.min(0.35, l) : 0.82,
+            Math.min(root.light ? 0.065 : 0.095, c * 0.75), hue)
+    }
+    function materialFill(level: real, material: string): color {
+        const alpha = root.fillAlpha(level)
+        if (material === "solid" || root.classicFills) return ColorUtils.applyAlpha(root.fillInk, alpha)
+        const transmission = root.light ? 1.16 : material === "liquid" ? 0.84 : material === "blur" ? 1.16 : 0.94
+        return ColorUtils.applyAlpha(root.materialPigment, Math.min(0.5, alpha * transmission))
+    }
+    readonly property bool smoked: root.fillStyle === "smoked" && !root.light && root.fixedRoles.fillInk === undefined
+    readonly property color smokeInk: {
+        const [, c, h] = root.oklchOf(root.materialPigment)
+        return root.oklch(0.105, root.mono ? 0 : Math.min(0.025, c * 0.35), h)
+    }
+    readonly property color smokeGroup: {
+        if (!root.smoked || !root.worn) return "transparent"
+        const grounds = Object.values(root.materialGrounds)
+        const [, c, h] = root.oklchOf(root.materialPigment)
+        const chroma = root.mono ? 0 : Math.min(0.045, c * 0.55)
+        const baseline = root.materialFill(0.07, root.fillMaterial)
+        const inks = [[root.text, 7], [root.textSecondary, 4.5], [root.accent, 4.5]]
+        const score = plate => grounds.reduce((worst, ground) =>
+            Math.min(worst, ColorUtils.contrastRatio(root.compositeFill(plate, ground), ground)), 21)
+        const readable = plate => grounds.every(ground => {
+            const before = root.compositeFill(baseline, ground)
+            const after = root.compositeFill(plate, ground)
+            return inks.every(pair => ColorUtils.contrastRatio(root.compositeFill(pair[0], after), after)
+                >= Math.min(pair[1], ColorUtils.contrastRatio(root.compositeFill(pair[0], before), before)))
+        })
+        const strength = Math.max(0.65, Math.min(1.25, root.preset.fill * root.tweak("fill", 0.3, 2)))
+        const floor = 0.34 * strength
+        const cap = Math.min(0.62, floor + 0.22)
+        let best = ColorUtils.applyAlpha(root.smokeInk, floor)
+        let bestScore = score(best)
+        for (const l of [0.105, 0.25, 0.30, 0.35, 0.40]) {
+            const pigment = l === 0.105 ? root.smokeInk : root.oklch(l, chroma, h)
+            for (let i = 0; i <= 4; i++) {
+                const plate = ColorUtils.applyAlpha(pigment, floor + (cap - floor) * i / 4)
+                const contrast = score(plate)
+                if (contrast > bestScore && readable(plate)) {
+                    best = plate
+                    bestScore = contrast
+                }
+                if (contrast >= 1.12 && readable(plate)) return plate
+            }
+        }
+        return best
+    }
+    function materialRest(level: real, material: string): color {
+        if (!root.smoked || material === "solid") return root.materialFill(level, material)
+        const alpha = Math.max(0.15, Math.min(0.68, root.smokeGroup.a + (level - 0.07) * 1.25))
+        return ColorUtils.applyAlpha(root.smokeGroup, alpha)
+    }
+    function materialSheet(base: color, alpha: real, material: string): color {
+        if (material === "solid") return ColorUtils.applyAlpha(base, alpha)
+        const [l, c, h] = root.oklchOf(base)
+        const [, pigmentC, pigmentH] = root.oklchOf(root.materialPigment)
+        const pigment = root.mono || root.fixedRoles.fillInk !== undefined || pigmentC < 0.025 ? base
+            : root.oklch(l, Math.max(c, Math.min(root.light ? 0.025 : 0.045, pigmentC * 0.55)), c > 0.035 ? h : pigmentH)
+        return ColorUtils.applyAlpha(root.smoked ? ColorUtils.mix(root.smokeInk, pigment, 0.28) : pigment, alpha * (material === "liquid" ? 0.82 : material === "blur" ? 0.90 : 1))
+    }
+    // The group's elevation is a low-contrast surface distinction, not a text
+    // contrast target. Solve only the missing lift, inside the existing fill
+    // ladder; never trade away readability or make the body itself more opaque.
+    readonly property color materialGroup: {
+        const base = root.materialFill(0.07, root.fillMaterial)
+        if (!root.glassy || root.classicFills || root.fillStyle === "chromatic") return base
+        if (root.smoked) return root.materialRest(0.07, root.fillMaterial)
+        const grounds = Object.values(root.materialGrounds)
+        const cap = Math.min(root.materialFill(0.12, root.fillMaterial).a, base.a + 0.025)
+        const score = (plate) => grounds.reduce((worst, ground) =>
+            Math.min(worst, ColorUtils.contrastRatio(root.compositeFill(plate, ground), ground)), 21)
+        let best = base
+        let bestScore = score(base)
+        if (bestScore >= 1.12 || cap <= base.a) return base
+        const readable = (plate) => grounds.every(ground => {
+            const before = root.compositeFill(base, ground)
+            const after = root.compositeFill(plate, ground)
+            return [[root.text, 7], [root.textSecondary, 4.5], [root.accent, 4.5]].every(pair =>
+                ColorUtils.contrastRatio(root.compositeFill(pair[0], after), after) >=
+                    Math.min(pair[1], ColorUtils.contrastRatio(root.compositeFill(pair[0], before), before)))
+        })
+        // At most seven alpha steps; the sample is the existing cached Lume
+        // grid, never a video-frame readback or another wallpaper capture.
+        for (let i = 1; i <= 7; i++) {
+            const next = ColorUtils.applyAlpha(base, base.a + (cap - base.a) * i / 7)
+            const contrast = score(next)
+            if (contrast > bestScore && readable(next)) {
+                best = next
+                bestScore = contrast
+                if (bestScore >= 1.12) break
+            }
+        }
+        return best
+    }
+    readonly property color fillQuiet: {
+        const quiet = root.materialRest(0.08, root.fillMaterial)
+        return root.glassy && (root.fillStyle === "adaptive" || root.smoked) && root.materialGroup.a > quiet.a ? root.materialGroup : quiet
+    }
+    readonly property color fill: root.materialRest(0.12, root.fillMaterial)
+    readonly property color quietHover: root.smoked ? root.materialFill(0.08, root.fillMaterial) : root.fillQuiet
     // A plate Design (AIRISU `hover: "plate"`) answers the pointer with an opaque plate of ink laid on the body, clearly
     // above every resting fill and crisp at its cut, never a film the wallpaper shows through; pressed, a step brighter.
     readonly property bool plateHover: IrisDesign.trait("hover") === "plate"
@@ -1235,8 +1361,8 @@ QtObject {
     }
     // The plate is laid in the accent's pigment, not the ink's: an ink plate on a coloured body was the grey hover of any
     // dark theme, while a coat of the chosen pigment reads as the same lacquer warmed (below the chosen row's full coat).
-    readonly property color fillHover: root.plateHover ? root.hoverPlate(root.accentFill, root.light ? 0.14 : 0.22) : ColorUtils.applyAlpha(root.fillInk, root.fillAlpha(0.18)) // iris-literal: the plate's share of pigment
-    readonly property color fillActive: root.plateHover ? root.hoverPlate(root.accentFill, root.light ? 0.22 : 0.32) : ColorUtils.applyAlpha(root.fillInk, root.fillAlpha(0.26)) // iris-literal: the pressed plate's share
+    readonly property color fillHover: root.plateHover ? root.hoverPlate(root.accentFill, root.light ? 0.14 : 0.22) : root.materialFill(0.18, root.fillMaterial)
+    readonly property color fillActive: root.plateHover ? root.hoverPlate(root.accentFill, root.light ? 0.22 : 0.32) : root.materialFill(0.26, root.fillMaterial)
     // A strong fill (a slider's level, a scrubber) is ink, not a film: the body's hue at 60 % turned paper's levels brown.
     // On paper the strong fill is ink: at the night's 0.6 it read as a dark grey slab beside the controls; 0.46 is a pencil line.
     // A level's fill (sliders, scrubbers, the Island's levels). Dark at 0.6 read as a disabled grey beside lit tiles.
@@ -1365,6 +1491,8 @@ QtObject {
     // it would blur a ring outside each body, so under its blur the shadow stays below that line.
     readonly property real shadowCeiling: root.glassCompositor && CompositorService.isUmbriel ? 0.09 : 0.9
     readonly property color shadow: root.glowing(Math.min(root.shadowCeiling / (1 + 0.4 * root.glow), Math.min(0.9, 0.55 * root.bodyRecipe.cast * IrisDesign.shadow * root.tweak("shadow", 0, 1.6)) * root.shadowThrough * root.shadowLight))
+    // Poster captions live on a dark ground even in Ink and Light.
+    readonly property color posterGround: "#050507"
     readonly property color onMedia: "#ffffff"
     readonly property color onMediaSecondary: ColorUtils.applyAlpha(root.onMedia, 0.72)
     // The visualizer's one look (Now Playing › Visualizer): its drawing, how many bands, and whose colour.
@@ -1486,15 +1614,16 @@ QtObject {
     // Ink's plate is its own paper a step brighter, never white: a white veil read as bleached cards on washi (his 10-30).
     readonly property color formPlate: root.plateStyle === "key" ? root.synthPanel : !root.glassy ? root.readingCard
         : root.ink ? ColorUtils.applyAlpha(ColorUtils.mix(Qt.rgba(1, 1, 1, 1), root.surfaceOpaque, 0.32), 0.82) // iris-literal: paper lift
-        : root.light ? Qt.rgba(1, 1, 1, 0.66) : Qt.rgba(1, 1, 1, 0.055) // iris-literal: white veils of a form's plate
+        : root.classicFills ? (root.light ? Qt.rgba(1, 1, 1, 0.66) : Qt.rgba(1, 1, 1, 0.055))
+        : root.light ? root.materialSheet(root.litLayer, 0.60, root.fillMaterial) : root.materialRest(0.07, root.fillMaterial)
     // A Settings group as an island (his 11-04 22:30, Dynamic Island). The sheet under it is already the Island's black
     // in dark (glass at his 96 % tint read black on black, nest 11-04), so an island lifts off it as iOS's dark cells do
     // off black; in a light scheme it is a Live Activity's light plate (HIG: the Lock Screen presentation follows the
     // appearance) on a soft shadow. Either way the rows on it keep the scheme's ink. Synth's panel keeps its make.
     readonly property color islandPlate: root.plateStyle === "key" ? root.synthPanel
         : root.ink ? root.formPlate
-        : root.light ? (root.glassy ? Qt.rgba(1, 1, 1, 0.84) : root.liftOver(root.surfaceHigh, root.surfaceOpaque)) // iris-literal: a light island's plate
-        : root.glassy ? Qt.rgba(1, 1, 1, 0.075) : ColorUtils.mix(Qt.rgba(1, 1, 1, 1), root.surfaceOpaque, 0.075) // iris-literal: a dark island's lift (mix weighs its first colour: the other order was 92 % white with glass off)
+        : root.light ? (root.glassy ? (root.classicFills ? Qt.rgba(1, 1, 1, 0.84) : root.materialSheet(root.litLayer, 0.78, root.fillMaterial)) : root.liftOver(root.surfaceHigh, root.surfaceOpaque)) // iris-literal: a light island's plate
+        : root.glassy ? (root.classicFills ? Qt.rgba(1, 1, 1, 0.075) : root.materialFill(0.095, root.fillMaterial)) : ColorUtils.mix(Qt.rgba(1, 1, 1, 1), root.surfaceOpaque, 0.075) // iris-literal: a dark island's lift (mix weighs its first colour: the other order was 92 % white with glass off)
     readonly property color islandShadow: root.light && !root.ink ? Qt.rgba(0, 0, 0, 0.07) : "transparent" // iris-literal: a light island's shadow
     // The Settings island (what a change did and its Undo, a display change waiting for Keep): the Dynamic Island's own
     // black in both schemes, the one live object over the sheet; on a dark sheet it stands a step off the sheet's black
@@ -1510,24 +1639,27 @@ QtObject {
     readonly property color readingSidebar: root.glassy
         ? ColorUtils.applyAlpha(root.surfaceOpaque, Math.max(root.wallpaperVeil, root.placePlate)) : root.readingCard
 
-    // Fixed meanings (a category, a section, today): one band of lightness and chroma for every hue, solved per scheme.
+    // What a place or a thing is. Categories walk tones of the person's own colours (iconColour "tones"); green, orange and
+    // red keep their hue, they say a state: connected, live, stop. One band of lightness and chroma, solved per scheme.
+    function category(hue: color): color { return root.iconColour === "tones" ? root.accentTone(hue.hslHue) : hue }
     readonly property var identitySet: root.washi?.identity ?? ({})
     readonly property QtObject identity: QtObject {
-        readonly property color blue: Qt.color(root.identitySet.blue ?? "#0a84ff")
-        readonly property color sky: Qt.color(root.identitySet.sky ?? "#64d2ff")
-        readonly property color teal: Qt.color(root.identitySet.teal ?? "#30b0c7")
+        readonly property color blue: root.category(root.identitySet.blue ?? "#0a84ff")
+        readonly property color sky: root.category(root.identitySet.sky ?? "#64d2ff")
+        readonly property color teal: root.category(root.identitySet.teal ?? "#30b0c7")
         readonly property color green: Qt.color(root.identitySet.green ?? "#34c759")
-        readonly property color yellow: Qt.color(root.identitySet.yellow ?? "#e0a800")
+        readonly property color yellow: root.category(root.identitySet.yellow ?? "#e0a800")
         readonly property color orange: Qt.color(root.identitySet.orange ?? "#ff9f0a")
         readonly property color red: Qt.color(root.identitySet.red ?? "#ff453a")
-        readonly property color pink: Qt.color(root.identitySet.pink ?? "#ff375f")
-        readonly property color indigo: Qt.color(root.identitySet.indigo ?? "#5e5ce6")
-        readonly property color purple: Qt.color(root.identitySet.purple ?? "#bf5af2")
-        readonly property color lavender: Qt.color(root.identitySet.lavender ?? "#b4a0ff")
+        readonly property color pink: root.category(root.identitySet.pink ?? "#ff375f")
+        readonly property color indigo: root.category(root.identitySet.indigo ?? "#5e5ce6")
+        readonly property color purple: root.category(root.identitySet.purple ?? "#bf5af2")
+        readonly property color lavender: root.category(root.identitySet.lavender ?? "#b4a0ff")
         readonly property color gray: Qt.color(root.identitySet.gray ?? "#8e8e93")
     }
 
-    function identityColor(name: string): color { return root.identity[name] ?? root.identity.lavender }
+    // By name, always its own hue: where many kinds lie side by side and only the colour tells them apart (the keyboard).
+    function identityColor(name: string): color { return root.identitySet[name] ?? root.identity[name] ?? root.identity.lavender }
     // A category's tint washed over a plate (a bound key, its combo's caps): enough to tell categories apart at a
     // glance, never louder than the sign printed on it.
     readonly property real tintWash: root.light ? 0.2 : 0.26
@@ -1639,13 +1771,16 @@ QtObject {
     readonly property bool settingsOriginal: root.appearance?.settingsOriginal === true && IrisDesign.skin("settingsPage").length === 0
     // Settings' marks: in Original a plate whatever the icon pack, unless a line voice draws glyphs.
     readonly property bool settingsPlainMarks: root.settingsOriginal ? root.lineMarks : root.plainMarks
-    // Auto: each area's colour, and the ink in a line voice.
+    // Auto: the ink in a line voice, else tones between the accent and the highlight; a hue
+    // per area is the person's choice ("area"), never the start.
     readonly property string iconColour: {
         const wanted = String(root.iconOptions.colour ?? "auto")
-        return ["area", "accent", "highlight", "wallpaper", "mono"].includes(wanted) ? wanted : root.lineMarks ? "mono" : "area"
+        return ["area", "accent", "highlight", "wallpaper", "mono"].includes(wanted) ? wanted : root.lineMarks ? "mono" : "tones"
     }
     // The colour an icon of an area wears: its own, one of the person's colours for every area, or a grey plate (mono).
     function iconHue(area: color): color {
+        if (root.iconColour === "tones")
+            return area.hslSaturation < 0.15 || root.isAccentTone(area) ? area : root.accentTone(area.hslHue)
         return root.iconColour === "mono" ? root.identity.gray : root.iconColour === "area" ? area : root.partColour(root.iconColour, area)
     }
     // The glyph set every glyph of the shell is drawn from while iRiS is worn (FamilyStyle.glyphFont).
@@ -1708,6 +1843,10 @@ QtObject {
         if (root.islandOpenCorners > 0) return root.islandOpenCorners
         return shape === "square" ? base * 0.45 : shape === "squircle" ? base * 0.75 : base
     }
+    // How a cover that leads a card is shown: "melt" (it fills its side and comes apart toward the words), "tile", "round".
+    readonly property string coverShape: String(Config.options?.iris?.player?.cover ?? "melt")
+    readonly property bool coverRound: root.coverShape === "round"
+    readonly property bool coverMelts: root.coverShape === "melt"
     // A small piece's own corner (a cover, a poster, a workspace tile, the Dock's hover plate): the family's shape.
     function tileRadius(size: real): int { return Math.round(size * (root.look === "synth" ? 0.14 : root.look === "gel" ? 0.32 : IrisDesign.tileShare) * Math.min(1.2, root.shapeScale)) }
     // An icon plate's corner: the icon shape when one is chosen, else the tile's.
@@ -1913,24 +2052,32 @@ QtObject {
     readonly property int feedbackEasing: Easing.OutCubic
     readonly property var morphCurve: root.moveCurve
 
-    // `inir iris tokens`: each key pair's contrast on the body as it is seen; over glass the worst of the wallpaper's
-    // mean, darkest and brightest reading (and, under Blur, a mixed desktop of windows). Afterglow's shading is not modelled.
-    function audit(): var {
-        const over = (fg, bg) => Qt.rgba(fg.r * fg.a + bg.r * (1 - fg.a), fg.g * fg.a + bg.g * (1 - fg.a), fg.b * fg.a + bg.b * (1 - fg.a), 1)
+    function compositeFill(fg: color, bg: color): color {
+        return Qt.rgba(fg.r * fg.a + bg.r * (1 - fg.a), fg.g * fg.a + bg.g * (1 - fg.a), fg.b * fg.a + bg.b * (1 - fg.a), 1)
+    }
+    // Use the same sampled grounds for the elevation solve and the diagnostic.
+    readonly property var materialGrounds: {
         const grey = level => Qt.rgba(level, level, level, 1)
         const screen = Lume.screenNamed(root.appsOutput)
-        const sample = screen ? Lume.read(root.appsOutput, 0, 0, screen.width, screen.height) : null
+        const sample = root.glassy && screen ? Lume.read(root.appsOutput, 0, 0, screen.width, screen.height) : null
         const bodies = {}
         if (!root.glassy || !sample) bodies.solid = root.surfaceOpaque
         else {
-            bodies.mean = over(root.bodyTint, sample.color)
-            bodies.dark = over(root.bodyTint, grey(Math.max(0, sample.level - sample.spread)))
-            bodies.bright = over(root.bodyTint, grey(Math.min(1, sample.level + sample.spread)))
+            bodies.mean = root.compositeFill(root.bodyTint, sample.color)
+            bodies.dark = root.compositeFill(root.bodyTint, grey(Math.max(0, sample.level - sample.spread)))
+            bodies.bright = root.compositeFill(root.bodyTint, grey(Math.min(1, sample.level + sample.spread)))
             if (root.bodiesCovered) {
-                bodies.windowsDark = over(root.bodyTint, grey(0.54))
-                bodies.windowsBright = over(root.bodyTint, grey(0.9))
+                bodies.windowsDark = root.compositeFill(root.bodyTint, grey(0.54))
+                bodies.windowsBright = root.compositeFill(root.bodyTint, grey(0.9))
             }
         }
+        return bodies
+    }
+
+    // `inir iris tokens`: contrast on the sampled body. Afterglow's shading is not modelled.
+    function audit(): var {
+        const over = (fg, bg) => root.compositeFill(fg, bg)
+        const bodies = root.materialGrounds
         // [ink, what it sits on (null: the body), contrast it needs]
         const pairs = {
             text: [root.text, null, 7], textSecondary: [root.textSecondary, null, 4.5], textTertiary: [root.textTertiary, null, 3],
@@ -1965,7 +2112,9 @@ QtObject {
             preset: root.presetName, glassTint: Math.round(root.glassTint * 100) / 100, bodies: out, fails: fails, contrast: contrast,
             tokens: { surface: root.surfaceOpaque.toString(), surfaceHigh: root.surfaceHigh.toString(), accent: root.accent.toString(),
                 highlight: root.secondaryAccent.toString(), text: root.text.toString(), textSecondary: root.textSecondary.toString(),
-                fill: root.fill.toString(), border: root.border.toString(), hairline: root.hairline.toString(), readingCard: root.readingCard.toString(), appsSurface: root.appsSurface.toString(),
+                fill: root.fill.toString(), fillQuiet: root.fillQuiet.toString(), fillHover: root.fillHover.toString(),
+                fillActive: root.fillActive.toString(), materialPigment: root.materialPigment.toString(), smokeGroup: root.smokeGroup.toString(), fillMaterial: root.fillMaterial, fillStyle: root.fillStyle,
+                border: root.border.toString(), hairline: root.hairline.toString(), readingCard: root.readingCard.toString(), appsSurface: root.appsSurface.toString(),
                 appsAccent: root.appsShareAccent ? root.appsAccent.toString() : "" }
         }
     }

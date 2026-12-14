@@ -1,14 +1,11 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 import QtQuick.Effects
 import Quickshell
-import Quickshell.Io
 import Quickshell.Wayland
 import qs
 import qs.services
 import qs.modules.common
-import qs.modules.common.functions
 import qs.modules.waffle.looks
 import qs.modules.waffle.state
 
@@ -21,18 +18,26 @@ Scope {
     function openTaskView(): void {
         if (WaffleState.taskViewOpen) return
         // Open INSTANTLY - previews load progressively in background
-        WaffleState.taskViewOpen = true
+        WaffleState.openTaskView("")
     }
 
+    // Keep the surface only while its existing exit fade is visible. Input is
+    // released as soon as the intent closes, not when the animation finishes.
+    property bool lingering: false
     Loader {
         id: panelLoader
-        active: WaffleState.taskViewOpen
+        active: WaffleState.taskViewOpen || root.lingering
+        onLoaded: root.lingering = WaffleState.taskViewOpen
         sourceComponent: PanelWindow {
             id: panelWindow
+            screen: Quickshell.screens.find(s => s.name === WaffleState.taskViewOutput) ?? GlobalStates.focusedScreen
             exclusiveZone: 0
             WlrLayershell.namespace: "quickshell:wTaskView"
             WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.keyboardFocus: PolkitService.active ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
+            WlrLayershell.keyboardFocus: PolkitService.active || !WaffleState.taskViewOpen
+                ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
+            mask: WaffleState.taskViewOpen ? null : emptyRegion
+            Region { id: emptyRegion }
             color: "transparent"
 
             anchors {
@@ -64,6 +69,7 @@ Scope {
             // Click outside to close - but not during drag
             MouseArea {
                 anchors.fill: parent
+                enabled: WaffleState.taskViewOpen
                 acceptedButtons: Qt.LeftButton
                 z: -1  // Below everything so workspace clicks work
                 onClicked: mouse => {
@@ -82,12 +88,40 @@ Scope {
                 opacity: 0
 
                 Component.onCompleted: {
-                    if (Looks.transition.enabled) {
+                    if (Lattice.motion) {
                         stripEntryAnim.start()
                     } else {
                         opacity = 1
                         contentScale.xScale = contentScale.yScale = 1
                     }
+                }
+
+                Connections {
+                    target: WaffleState
+                    function onTaskViewOpenChanged(): void {
+                        if (WaffleState.taskViewOpen) {
+                            stripExitAnim.stop()
+                            if (Lattice.motion) stripEntryAnim.restart()
+                            else {
+                                blurStrip.opacity = 1
+                                contentScale.xScale = contentScale.yScale = 1
+                            }
+                        } else {
+                            stripEntryAnim.stop()
+                            if (Lattice.motion) stripExitAnim.restart()
+                            else root.lingering = false
+                        }
+                    }
+                }
+                NumberAnimation {
+                    id: stripExitAnim
+                    target: blurStrip
+                    property: "opacity"
+                    to: 0
+                    duration: Lattice.calm
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Lattice.decelerate
+                    onFinished: if (!WaffleState.taskViewOpen) root.lingering = false
                 }
 
                 ParallelAnimation {
@@ -96,17 +130,17 @@ Scope {
                         target: blurStrip
                         property: "opacity"
                         to: 1
-                        duration: Looks.transition.duration.normal
+                        duration: Lattice.brisk
                         easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Looks.transition.easing.bezierCurve.decelerate
+                        easing.bezierCurve: Lattice.decelerate
                     }
                     NumberAnimation {
                         target: contentScale
                         properties: "xScale,yScale"
                         to: 1
-                        duration: Looks.transition.duration.panel
+                        duration: Lattice.slow
                         easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Looks.transition.easing.bezierCurve.arrive
+                        easing.bezierCurve: Lattice.decelerate
                     }
                 }
 
@@ -127,21 +161,20 @@ Scope {
                     saturation: 0.5
                 }
 
-                // tint in the scheme's own surface, a touch of accent so it reads as Waffle
                 Rectangle {
                     anchors.fill: parent
-                    color: Qt.alpha(ColorUtils.mix(Looks.colors.bg0Opaque, Looks.colors.accent, 0.9), Looks.dark ? 0.62 : 0.5)
+                    color: Lattice.glass && wallpaperSource.status === Image.Ready ? Qt.alpha(Lattice.backdropTint, 0.55) : Lattice.backdropTint
                 }
             }
 
             WaffleTaskViewContent {
                 id: content
+                outputScreen: panelWindow.screen
                 anchors.centerIn: blurStrip
                 transform: Scale { id: contentScale; origin.x: content.width / 2; origin.y: content.height / 2; xScale: 0.96; yScale: 0.96 }
-                focus: true
+                enabled: WaffleState.taskViewOpen
+                focus: WaffleState.taskViewOpen
                 onClosed: WaffleState.taskViewOpen = false
-                
-                Keys.onEscapePressed: WaffleState.taskViewOpen = false
             }
         }
     }

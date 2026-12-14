@@ -11,12 +11,17 @@ import qs.services
 Item {
     id: root
     signal requestExpand()
+    property bool showExpandButton: true
     property int currentTab: 0
     property var tabButtonList: [{"icon": "checklist", "name": Translation.tr("Unfinished")}, {"name": Translation.tr("Done"), "icon": "check_circle"}]
     property bool showAddDialog: false
     property int dialogMargins: 20
     property int fabSize: 48
     property int fabMargins: 14
+    // The dashboard has a short viewport. Keep the actions outside its
+    // scrollable task list rather than covering task check/delete controls.
+    property bool compactActions: false
+    readonly property int compactFooterHeight: compactActions ? 48 : 0
 
     Keys.onPressed: (event) => {
         if ((event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp) && event.modifiers === Qt.NoModifier) {
@@ -41,6 +46,7 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
+        anchors.bottomMargin: root.compactFooterHeight
         spacing: 0
 
         Item {
@@ -53,18 +59,17 @@ Item {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                anchors.right: expandViewButton.left
-                anchors.rightMargin: 6
-                currentIndex: currentTab
-                onCurrentIndexChanged: currentTab = currentIndex
+                anchors.right: root.showExpandButton ? expandViewButton.left : parent.right
+                anchors.rightMargin: root.showExpandButton ? 6 : 0
+                currentIndex: root.currentTab
 
                 background: Item {
                     WheelHandler {
                         onWheel: (event) => {
                             if (event.angleDelta.y < 0)
-                                tabBar.currentIndex = Math.min(tabBar.currentIndex + 1, root.tabButtonList.length - 1)
+                                root.currentTab = Math.min(root.currentTab + 1, root.tabButtonList.length - 1)
                             else if (event.angleDelta.y > 0)
-                                tabBar.currentIndex = Math.max(tabBar.currentIndex - 1, 0)
+                                root.currentTab = Math.max(root.currentTab - 1, 0)
                         }
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                     }
@@ -76,12 +81,14 @@ Item {
                         selected: (index == currentTab)
                         buttonText: modelData.name
                         buttonIcon: modelData.icon
+                        onClicked: root.currentTab = index
                     }
                 }
             }
 
             RippleButton {
                 id: expandViewButton
+                visible: root.showExpandButton
                 anchors.top: parent.top
                 anchors.right: parent.right
                 z: 5
@@ -117,7 +124,7 @@ Item {
                 id: indicator
                 property int tabCount: root.tabButtonList.length
                 property real fullTabSize: root.width / tabCount;
-                property real targetWidth: tabBar?.contentItem?.children[0]?.children[tabBar.currentIndex]?.tabContentWidth ?? 0
+                property real targetWidth: tabBar?.contentItem?.children[0]?.children[root.currentTab]?.tabContentWidth ?? 0
 
                 implicitWidth: targetWidth
                 anchors {
@@ -125,7 +132,7 @@ Item {
                     bottom: parent.bottom
                 }
 
-                x: tabBar.currentIndex * fullTabSize + (fullTabSize - targetWidth) / 2
+                x: root.currentTab * fullTabSize + (fullTabSize - targetWidth) / 2
 
                 color: Appearance.colors.colPrimary
                 radius: Math.min(width, height) / 2
@@ -165,7 +172,7 @@ Item {
 
             // To Do tab
             TaskList {
-                listBottomPadding: root.fabSize + root.fabMargins * 2
+                listBottomPadding: root.compactActions ? 0 : fabButton.height + editButton.height + 8 + root.fabMargins * 2
                 emptyPlaceholderIcon: "check_circle"
                 emptyPlaceholderText: Translation.tr("Nothing here!")
                 emptyMascotPose: "todo-done"
@@ -174,7 +181,7 @@ Item {
                     .filter(function(item) { return !item.done; })
             }
             TaskList {
-                listBottomPadding: root.fabSize + root.fabMargins * 2
+                listBottomPadding: root.compactActions ? 0 : fabButton.height + editButton.height + 8 + root.fabMargins * 2
                 emptyPlaceholderIcon: "checklist"
                 emptyPlaceholderText: Translation.tr("Finished tasks will go here")
                 emptyMascotPose: "success-celebrate"
@@ -194,9 +201,11 @@ Item {
     }
     FloatingActionButton {
         id: editButton
-        anchors.horizontalCenter: fabButton.horizontalCenter
-        anchors.bottom: fabButton.top
-        anchors.bottomMargin: 8
+        anchors.horizontalCenter: root.compactActions ? undefined : fabButton.horizontalCenter
+        anchors.right: root.compactActions ? fabButton.left : undefined
+        anchors.rightMargin: root.compactActions ? 8 : 0
+        anchors.bottom: root.compactActions ? parent.bottom : fabButton.top
+        anchors.bottomMargin: root.compactActions ? 0 : 8
         baseSize: 40
         onClicked: ShellExec.execDetachedArgs(["xdg-open", Directories.todoTxtPath], "Open todo file")
         iconText: "edit_note"
@@ -212,8 +221,9 @@ Item {
         id: fabButton
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.rightMargin: root.fabMargins
-        anchors.bottomMargin: root.fabMargins
+        anchors.rightMargin: root.compactActions ? 0 : root.fabMargins
+        anchors.bottomMargin: root.compactActions ? 0 : root.fabMargins
+        baseSize: root.compactActions ? 40 : 56
 
         onClicked: root.showAddDialog = true
         iconText: "add"

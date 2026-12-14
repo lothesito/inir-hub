@@ -21,6 +21,8 @@ Loader {
     property bool contentActive: true
     property bool expanded: false
     property bool bare: false
+    property date initialCalendarDate: DateTime.clock.date
+    signal calendarDateSelected(date value)
     property bool morphing: false
     // The card's corner; a side panel sets it concentric with its own.
     property real plateRadius: IrisStyle.radiusCard
@@ -446,7 +448,7 @@ Loader {
                             radius: IrisStyle.capsule(width)
                             color: "transparent"
                             border.width: Math.max(1, Math.round(1.5 * root.d))
-                            border.color: IrisStyle.identity.orange
+                            border.color: IrisStyle.iconHue(IrisStyle.identity.orange)
                         }
                         IrisText { Layout.fillWidth: true; text: pendingRow.modelData.task.content; textFormat: Text.PlainText; elide: Text.ElideRight; font.pixelSize: IrisStyle.typeLabel }
                     }
@@ -608,11 +610,9 @@ Loader {
                             font: noteTitle.font
                         }
                     }
-                    Rectangle {
+                    IrisHairline {
                         Layout.fillWidth: true
                         Layout.leftMargin: 12 * root.d
-                        implicitHeight: 1
-                        color: IrisStyle.hairline
                     }
                     ScrollView {
                         Layout.fillWidth: true
@@ -650,11 +650,14 @@ Loader {
         id: calendarComponent
         Section {
             id: calendar
-            property date selectedDate: DateTime.clock.date
+            property date selectedDate: root.initialCalendarDate
+            function selectDate(value): void {
+                calendar.selectedDate = value
+                root.calendarDateSelected(value)
+            }
             property bool composing: false
             readonly property date month: new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
-            readonly property int weekStart: Qt.locale().firstDayOfWeek % 7
-            readonly property int offset: (month.getDay() - calendar.weekStart + 7) % 7
+            readonly property int weekStart: Translation.locale.firstDayOfWeek % 7
             function eventsOn(date): var {
                 Events.list; CalendarSync.events
                 return Events.getAllEventsForDate(date)
@@ -667,7 +670,7 @@ Loader {
             readonly property var entries: calendar.eventsOn(calendar.selectedDate)
             readonly property var todayEntries: calendar.eventsOn(DateTime.clock.date)
             function moveMonth(delta: int): void {
-                calendar.selectedDate = new Date(calendar.month.getFullYear(), calendar.month.getMonth() + delta, 1)
+                calendar.selectDate(new Date(calendar.month.getFullYear(), calendar.month.getMonth() + delta, 1))
             }
             onOpenChanged: if (!open) calendar.composing = false
 
@@ -677,7 +680,7 @@ Loader {
             detail: !calendar.open && calendar.todayEntries.length > 0 ? String(calendar.todayEntries.length) : ""
             actions: [
                 IrisIconButton { materialIcon: "chevron_left"; Accessible.name: Translation.tr("Previous month"); onClicked: calendar.moveMonth(-1) },
-                IrisIconButton { materialIcon: "today"; Accessible.name: Translation.tr("Today"); onClicked: calendar.selectedDate = DateTime.clock.date },
+                IrisIconButton { materialIcon: "today"; Accessible.name: Translation.tr("Today"); onClicked: calendar.selectDate(DateTime.clock.date) },
                 IrisIconButton { materialIcon: "chevron_right"; Accessible.name: Translation.tr("Next month"); onClicked: calendar.moveMonth(1) }
             ]
 
@@ -702,7 +705,7 @@ Loader {
                             IrisText {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: Translation.locale.dayName(stripDay.date.getDay(), Locale.ShortFormat).slice(0, 2)
-                                color: stripDay.today ? IrisStyle.identity.red : IrisStyle.muted
+                                color: stripDay.today ? IrisStyle.iconHue(IrisStyle.identity.red) : IrisStyle.muted
                                 font.pixelSize: IrisStyle.typeFootnote
                                 font.weight: stripDay.today ? IrisStyle.weight(Font.DemiBold) : IrisStyle.weight(Font.Normal)
                             }
@@ -711,7 +714,7 @@ Loader {
                                 width: Math.round(28 * root.d)
                                 height: width
                                 radius: IrisStyle.capsule(width)
-                                color: stripDay.today ? IrisStyle.identity.red : "transparent"
+                                color: stripDay.today ? IrisStyle.iconHue(IrisStyle.identity.red) : "transparent"
                                 IrisText {
                                     anchors.centerIn: parent
                                     text: String(stripDay.date.getDate())
@@ -741,77 +744,10 @@ Loader {
                 }
             ]
 
-            GridLayout {
-                id: monthGrid
+            IrisMonthGrid {
                 Layout.fillWidth: true
-                columns: 7
-                columnSpacing: 0
-                rowSpacing: 2 * root.d
-                Repeater {
-                    model: 7
-                    Item {
-                        id: weekday
-                        required property int index
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        implicitHeight: weekdayLabel.implicitHeight
-                        IrisText {
-                            id: weekdayLabel
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: Translation.locale.dayName((calendar.weekStart + weekday.index) % 7, Locale.ShortFormat).slice(0, 2)
-                            color: IrisStyle.muted
-                            font.pixelSize: IrisStyle.typeFootnote
-                        }
-                    }
-                }
-                Repeater {
-                    model: 42
-                    MouseArea {
-                        id: day
-                        required property int index
-                        readonly property date date: new Date(calendar.month.getFullYear(), calendar.month.getMonth(), day.index - calendar.offset + 1)
-                        readonly property bool today: day.date.toDateString() === DateTime.clock.date.toDateString()
-                        readonly property bool chosen: day.date.toDateString() === calendar.selectedDate.toDateString()
-                        readonly property bool inMonth: day.date.getMonth() === calendar.month.getMonth()
-                        readonly property bool hasEvents: day.inMonth && calendar.eventsOn(day.date).length > 0
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        Layout.preferredHeight: Math.round(34 * root.d)
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        Accessible.role: Accessible.Button
-                        Accessible.name: Translation.locale.toString(day.date, "dddd, d MMMM yyyy")
-                        onClicked: calendar.selectedDate = day.date
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: Math.round(30 * root.d)
-                            height: width
-                            radius: IrisStyle.capsule(width)
-                            color: day.today ? IrisStyle.identity.red
-                                : day.chosen ? IrisStyle.tintFillHover(IrisStyle.accent)
-                                : day.containsMouse ? IrisStyle.fillHover : "transparent"
-                            Behavior on color { ColorAnimation { duration: IrisStyle.duration(110); easing.type: IrisStyle.feedbackEasing } }
-                        }
-                        IrisText {
-                            anchors.centerIn: parent
-                            text: String(day.date.getDate())
-                            color: day.today ? IrisStyle.onTint : day.chosen ? IrisStyle.accent : IrisStyle.text
-                            opacity: day.inMonth ? 1 : 0.32
-                            font.family: IrisStyle.fontNumbers
-                            font.pixelSize: IrisStyle.typeLabel
-                            font.weight: day.today || day.chosen ? IrisStyle.weight(Font.Bold) : IrisStyle.weight(Font.Medium)
-                        }
-                        Rectangle {
-                            visible: day.hasEvents && !day.today
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.bottom: parent.bottom
-                            width: Math.round(4 * root.d)
-                            height: width
-                            radius: IrisStyle.capsule(width)
-                            color: IrisStyle.secondaryAccent
-                        }
-                    }
-                }
+                selectedDate: calendar.selectedDate
+                onDateSelected: value => calendar.selectDate(value)
             }
 
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: IrisStyle.hairline }
@@ -1075,14 +1011,30 @@ Loader {
                     pixelSize: IrisStyle.typeTitleLarge * 1.8
                     weight: IrisStyle.figureWeight
                 }
-                IrisText {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: Weather.data.description
-                    color: IrisStyle.textSecondary
-                    font.pixelSize: IrisStyle.typeHeadline
-                    wrapMode: Text.WordWrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: Math.round(2 * root.d)
+                    IrisText {
+                        Layout.fillWidth: true
+                        text: Weather.data.description
+                        color: IrisStyle.textSecondary
+                        font.pixelSize: IrisStyle.typeHeadline
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                    IrisText {
+                        readonly property string high: String(Weather.data.tempMax ?? "").replace(/°[CF]$/, "°")
+                        readonly property string low: String(Weather.data.tempMin ?? "").replace(/°[CF]$/, "°")
+                        Layout.fillWidth: true
+                        visible: /[0-9]/.test(high) && /[0-9]/.test(low)
+                        text: Translation.tr("H:%1  L:%2").arg(high).arg(low)
+                        color: IrisStyle.textTertiary
+                        font.pixelSize: IrisStyle.typeMeta
+                        font.features: { "tnum": 1 }
+                        elide: Text.ElideRight
+                    }
                 }
                 MaterialSymbol {
                     Layout.alignment: Qt.AlignVCenter
@@ -1109,14 +1061,17 @@ Loader {
                         Column {
                             id: hour
                             required property var modelData
+                            required property int index
                             readonly property string glyph: Icons.getWeatherIcon(modelData.code, modelData.isNight) ?? "cloud"
                             width: Math.max(48 * root.d, forecast.width / Math.max(1, weatherHero.hours.length))
                             spacing: IrisStyle.spaceSmall
+                            Accessible.name: hour.modelData.label + ", " + hour.modelData.temp
                             IrisText {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: hour.modelData.label
-                                color: IrisStyle.textSecondary
+                                text: hour.index === 0 ? Translation.tr("Now") : hour.modelData.label
+                                color: hour.index === 0 ? IrisStyle.text : IrisStyle.textSecondary
                                 font.pixelSize: IrisStyle.typeFootnote
+                                font.weight: IrisStyle.weight(hour.index === 0 ? Font.DemiBold : Font.Normal)
                             }
                             MaterialSymbol {
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -1410,17 +1365,20 @@ Loader {
                 Layout.fillWidth: true
                 spacing: 4 * root.d
                 Repeater {
-                    model: [
-                        { label: Translation.tr("CPU"), level: ResourceUsage.cpuUsage, value: Math.round(ResourceUsage.cpuUsage * 100) + "%", warn: 0.85 },
-                        { label: Translation.tr("Memory"), level: ResourceUsage.memoryUsedPercentage, value: Math.round(ResourceUsage.memoryUsedPercentage * 100) + "%", warn: 0.85 },
-                        { label: Translation.tr("Heat"), level: ResourceUsage.tempPercentage, value: ResourceUsage.maxTemp + "°", warn: ResourceUsage.tempWarningThreshold / 100 },
-                        { label: Translation.tr("Disk"), level: ResourceUsage.diskUsedPercentage, value: Math.round(ResourceUsage.diskUsedPercentage * 100) + "%", warn: 0.9 }
-                    ]
+                    model: ["cpu", "memory", "heat", "disk"]
                     ColumnLayout {
                         id: gauge
-                        required property var modelData
-                        readonly property real level: Math.max(0, Math.min(1, Number(gauge.modelData.level) || 0))
-                        readonly property color tint: gauge.level >= gauge.modelData.warn ? IrisStyle.danger : IrisStyle.accent
+                        required property string modelData
+                        readonly property real rawLevel: modelData === "cpu" ? ResourceUsage.cpuUsage
+                            : modelData === "memory" ? ResourceUsage.memoryUsedPercentage
+                            : modelData === "heat" ? ResourceUsage.tempPercentage : ResourceUsage.diskUsedPercentage
+                        readonly property real level: Math.max(0, Math.min(1, rawLevel || 0))
+                        readonly property real warn: modelData === "heat" ? ResourceUsage.tempWarningThreshold / 100
+                            : modelData === "disk" ? 0.9 : 0.85
+                        readonly property string reading: modelData === "heat" ? ResourceUsage.maxTemp + "°" : Math.round(rawLevel * 100) + "%"
+                        readonly property string label: modelData === "cpu" ? Translation.tr("CPU")
+                            : modelData === "memory" ? Translation.tr("Memory") : modelData === "heat" ? Translation.tr("Heat") : Translation.tr("Disk")
+                        readonly property color tint: gauge.level >= gauge.warn ? IrisStyle.danger : IrisStyle.accent
                         // Four equal columns, each ring centred in its own: a layout with no filling child stops at its implicit width.
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
@@ -1437,13 +1395,13 @@ Loader {
                             }
                             IrisText {
                                 anchors.centerIn: parent
-                                text: gauge.modelData.value
+                                text: gauge.reading
                                 font.family: IrisStyle.fontNumbers
                                 font.pixelSize: IrisStyle.typeLabel
                                 font.weight: IrisStyle.weight(Font.Bold)
                             }
                         }
-                        IrisText { Layout.alignment: Qt.AlignHCenter; text: gauge.modelData.label; color: IrisStyle.muted; font.pixelSize: IrisStyle.typeFootnote }
+                        IrisText { Layout.alignment: Qt.AlignHCenter; text: gauge.label; color: IrisStyle.muted; font.pixelSize: IrisStyle.typeFootnote }
                     }
                 }
             }

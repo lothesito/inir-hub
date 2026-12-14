@@ -211,7 +211,7 @@ ContentPage {
                             text: "dashboard"
                             iconSize: Appearance.font.pixelSize.larger
                             color: modulesPage.isIi
-                                ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer)
+                                ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer)
                                 : Appearance.colors.colOnSurface
                         }
                         StyledText {
@@ -219,7 +219,7 @@ ContentPage {
                             text: "Material (ii)"
                             font.pixelSize: Appearance.font.pixelSize.small
                             color: modulesPage.isIi
-                                ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer)
+                                ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer)
                                 : Appearance.colors.colOnSurface
                         }
                     }
@@ -420,7 +420,7 @@ ContentPage {
                             Layout.alignment: Qt.AlignHCenter
                             text: "terminal"
                             iconSize: Appearance.font.pixelSize.larger
-                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
+                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
                             Behavior on color {
                                 enabled: Appearance.animationsEnabled
                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -430,7 +430,7 @@ ContentPage {
                             Layout.alignment: Qt.AlignHCenter
                             text: "Foot"
                             font.pixelSize: Appearance.font.pixelSize.small
-                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
+                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
                             Behavior on color {
                                 enabled: Appearance.animationsEnabled
                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -458,7 +458,7 @@ ContentPage {
                             Layout.alignment: Qt.AlignHCenter
                             text: "terminal"
                             iconSize: Appearance.font.pixelSize.larger
-                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
+                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
                             Behavior on color {
                                 enabled: Appearance.animationsEnabled
                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -468,7 +468,7 @@ ContentPage {
                             Layout.alignment: Qt.AlignHCenter
                             text: "Kitty"
                             font.pixelSize: Appearance.font.pixelSize.small
-                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
+                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
                             Behavior on color {
                                 enabled: Appearance.animationsEnabled
                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -496,7 +496,7 @@ ContentPage {
                             Layout.alignment: Qt.AlignHCenter
                             text: "terminal"
                             iconSize: Appearance.font.pixelSize.larger
-                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
+                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
                             Behavior on color {
                                 enabled: Appearance.animationsEnabled
                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -506,7 +506,7 @@ ContentPage {
                             Layout.alignment: Qt.AlignHCenter
                             text: "Ghostty"
                             font.pixelSize: Appearance.font.pixelSize.small
-                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
+                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
                             Behavior on color {
                                 enabled: Appearance.animationsEnabled
                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -534,7 +534,7 @@ ContentPage {
                             Layout.alignment: Qt.AlignHCenter
                             text: "terminal"
                             iconSize: Appearance.font.pixelSize.larger
-                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
+                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
                             Behavior on color {
                                 enabled: Appearance.animationsEnabled
                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -544,7 +544,7 @@ ContentPage {
                             Layout.alignment: Qt.AlignHCenter
                             text: "Alacritty"
                             font.pixelSize: Appearance.font.pixelSize.small
-                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
+                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
                             Behavior on color {
                                 enabled: Appearance.animationsEnabled
                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -572,7 +572,7 @@ ContentPage {
                             Layout.alignment: Qt.AlignHCenter
                             text: "terminal"
                             iconSize: Appearance.font.pixelSize.larger
-                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
+                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
                             Behavior on color {
                                 enabled: Appearance.animationsEnabled
                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -582,7 +582,7 @@ ContentPage {
                             Layout.alignment: Qt.AlignHCenter
                             text: "WezTerm"
                             font.pixelSize: Appearance.font.pixelSize.small
-                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
+                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
                             Behavior on color {
                                 enabled: Appearance.animationsEnabled
                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -610,7 +610,7 @@ ContentPage {
                             Layout.alignment: Qt.AlignHCenter
                             text: "terminal"
                             iconSize: Appearance.font.pixelSize.larger
-                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
+                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
                             Behavior on color {
                                 enabled: Appearance.animationsEnabled
                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -620,7 +620,7 @@ ContentPage {
                             Layout.alignment: Qt.AlignHCenter
                             text: "Konsole"
                             font.pixelSize: Appearance.font.pixelSize.small
-                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.onSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
+                            color: parent.parent.isSelected ? (Appearance.zzzEverywhere ? Appearance.zzz.inkOnSticker : Appearance.colors.colOnPrimaryContainer) : Appearance.colors.colOnSurface
                             Behavior on color {
                                 enabled: Appearance.animationsEnabled
                                 ColorAnimation { duration: Appearance.animation.elementMoveFast.duration }
@@ -1269,6 +1269,31 @@ ContentPage {
         }
 
         SettingsGroup {
+            ContentSubsection {
+                title: Translation.tr("Settings density")
+                ConfigSelectionArray {
+                    setting: "material.settingsUi.density"
+                    currentValue: Config.options?.material?.settingsUi?.density ?? "comfortable"
+                    options: [
+                        { displayName: Translation.tr("Comfortable"), icon: "expand", value: "comfortable" },
+                        { displayName: Translation.tr("Compact"), icon: "compress", value: "compact" }
+                    ]
+                    onSelected: value => Config.setNestedValue("material.settingsUi.density", value)
+                }
+            }
+            ContentSubsection {
+                title: Translation.tr("Navigation width")
+                ConfigSelectionArray {
+                    setting: "material.settingsUi.navigationWidth"
+                    currentValue: Config.options?.material?.settingsUi?.navigationWidth ?? "auto"
+                    options: [
+                        { displayName: Translation.tr("Automatic"), icon: "fit_screen", value: "auto" },
+                        { displayName: Translation.tr("Narrow"), icon: "compress", value: "narrow" },
+                        { displayName: Translation.tr("Wide"), icon: "expand", value: "wide" }
+                    ]
+                    onSelected: value => Config.setNestedValue("material.settingsUi.navigationWidth", value)
+                }
+            }
             SettingsSwitch {
                 setting: "material.settingsUi.easyMode"
                 buttonIcon: "school"

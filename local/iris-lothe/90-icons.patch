@@ -1,8 +1,8 @@
 diff --git a/families/iris/pieces/IrisPieces.qml b/families/iris/pieces/IrisPieces.qml
-index 1173f38..11e797a 100644
+index 6793181..eccb3d6 100644
 --- a/families/iris/pieces/IrisPieces.qml
 +++ b/families/iris/pieces/IrisPieces.qml
-@@ -399,11 +399,28 @@ QtObject {
+@@ -400,11 +400,30 @@ QtObject {
      function isApp(id: string): bool { return id.startsWith(root.appPrefix) }
      function appIdOf(id: string): string { return id.slice(root.appPrefix.length) }
      function appPieceId(appId: string): string { return root.appPrefix + appId }
@@ -25,7 +25,9 @@ index 1173f38..11e797a 100644
 +        if (entry?.icon) return IconThemeService.smartIconName(entry.icon, id)
 +        const icons = root.guessedIcons
 +        if (icons.has(id)) return icons.get(id)
-+        const icon = IconThemeService.smartIconName(AppSearch.guessIcon(id), id)
++        // smartIconName guesses again on empty input. A miss already exhausted this catalog.
++        const guess = AppSearch.guessIcon(id)
++        const icon = guess ? IconThemeService.smartIconName(guess, id) : "application-x-executable"
 +        // Generated window IDs can change indefinitely. Keep only the most recent 64 insertions.
 +        if (icons.size >= 64) icons.delete(icons.keys().next().value)
 +        icons.set(id, icon)

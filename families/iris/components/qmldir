@@ -1,4 +1,5 @@
 module qs.modules.iris.components
+IrisMonthGrid 1.0 IrisMonthGrid.qml
 IrisText 1.0 IrisText.qml
 IrisSurface 1.0 IrisSurface.qml
 IrisActionRow 1.0 IrisActionRow.qml
@@ -8,6 +9,8 @@ IrisMark 1.0 IrisMark.qml
 IrisSlider 1.0 IrisSlider.qml
 IrisField 1.0 IrisField.qml
 IrisArtwork 1.0 IrisArtwork.qml
+IrisLight 1.0 IrisLight.qml
+IrisEmpty 1.0 IrisEmpty.qml
 IrisMarquee 1.0 IrisMarquee.qml
 IrisMediaCard 1.0 IrisMediaCard.qml
 IrisPlayerChips 1.0 IrisPlayerChips.qml
@@ -56,6 +59,7 @@ IrisGlassPlate 1.0 IrisGlassPlate.qml
 IrisControlPlate 1.0 IrisControlPlate.qml
 IrisHeaderScrim 1.0 IrisHeaderScrim.qml
 IrisHeaderFade 1.0 IrisHeaderFade.qml
+IrisPosterCard 1.0 IrisPosterCard.qml
 IrisBatteryMark 1.0 IrisBatteryMark.qml
 IrisSquircle 1.0 IrisSquircle.qml
 IrisSkin 1.0 IrisSkin.qml
@@ -74,3 +78,4 @@ IrisControlSpecimen 1.0 IrisControlSpecimen.qml
 IrisPlate 1.0 IrisPlate.qml
 IrisScrollFeel 1.0 IrisScrollFeel.qml
 IrisGroupTitle 1.0 IrisGroupTitle.qml
+IrisHairline 1.0 IrisHairline.qml

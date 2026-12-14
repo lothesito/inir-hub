@@ -17,6 +17,9 @@ JsonObject {
         // "smoke", "frost", "fluted" or "prism".
         property string material: "smoke"
         property real wallpaperFrost: 0.16
+        property bool illustratedEmptyStates: false
+        property bool materialForApps: true
+        property bool livePreview: true
         // Width of each rib of fluted glass.
         property int ribWidth: 14
         property real glass: 0.62
@@ -98,7 +101,7 @@ JsonObject {
     // The dashboard: the one pane beside the bar that holds every page.
     property JsonObject dashboard: JsonObject {
         property string presentation: "dashboard"
-        // "full" names each page; "icons" keeps only their marks.
+        // "full" names each page; "icons" keeps only their marks; "top" uses tabs.
         property string sidebar: "full"
         // Along the bar: "start", "center" or "end". Individual panels still follow their key.
         property string alignment: "center"
@@ -306,6 +309,9 @@ JsonObject {
     }
     property JsonObject lock: JsonObject {
         property bool blur: true
+        property int blurRadius: 64
+        property real dim: 0.26
+        property bool showDate: true
         property bool showBattery: true
     }
     property JsonObject osd: JsonObject {
@@ -321,5 +327,7 @@ JsonObject {
     property JsonObject settings: JsonObject {
         // Settings opens over the desktop, inside the shell, instead of in its own window.
         property bool overlay: false
+        property string density: "comfortable"
+        property int sidebarWidth: 268
     }
 }

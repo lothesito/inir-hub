@@ -1,11 +1,12 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import qs.modules.iris.components
 import Quickshell
 import qs.services
-import qs.modules.iris.components
 import qs.modules.iris.prism.core
 import qs.modules.iris.prism.model
 import qs.modules.iris.prism.controls
+import qs.modules.iris.prism.fx
 
 Column {
     id: root
@@ -56,12 +57,16 @@ Column {
         topPadding: PrismTheme.dp(36)
         spacing: PrismTheme.dp(8)
 
-        IrisSquircle {
+        // Nothing found: the search itself as a body of light, one line, and the way back (the language's empty state).
+        PrismLight {
             anchors.horizontalCenter: parent.horizontalCenter
-            width: PrismTheme.dp(40)
-            height: width
+            width: PrismTheme.dp(220)
+            height: PrismTheme.dp(150)
             glyph: "search_off"
-            tint: PrismTheme.accent
+            bare: true
+            reach: 0.86
+            centre: Qt.point(0.5, 0.5)
+            seed: 0.41
         }
         PrismText {
             width: parent.width
@@ -72,14 +77,10 @@ Column {
             font.pixelSize: PrismTheme.head
             font.weight: Font.DemiBold
         }
-        PrismText {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: Translation.tr("Try a different search term")
-            prose: true
-        }
-        IrisButton {
+        Item { width: 1; height: PrismTheme.dp(4) }
+        PrismPill {
             anchors.horizontalCenter: parent.horizontalCenter
+            glyph: "close"
             text: Translation.tr("Clear search")
             onClicked: root.cleared()
         }
@@ -97,11 +98,10 @@ Column {
                 readonly property color hue: PrismModel.hueOf(hitPage.modelData.key)
                 width: root.width
                 spacing: 0
-                Rectangle {
+                IrisHairline {
                     visible: hitPage.index > 0 || root.places.length > 0
                     width: parent.width
-                    height: 1
-                    color: PrismTheme.line
+                    tone: PrismTheme.line
                 }
                 Item {
                     width: parent.width
@@ -115,13 +115,17 @@ Column {
                         color: pageArea.pressed ? PrismTheme.fillPress : pageArea.containsMouse ? PrismTheme.fill : "transparent"
                         Behavior on color { ColorAnimation { duration: PrismTheme.ms(120); easing.type: Easing.OutCubic } }
                     }
-                    IrisSquircle {
+                    // The page's mark in its chapter's voice, as the sidebar lights the page you are on: no plate.
+                    PrismGlyph {
                         id: pageMark
                         y: parent.height - root.markSize - PrismTheme.dp(8)
                         width: root.markSize
                         height: width
-                        tint: hitPage.hue
-                        glyph: String(hitPage.page?.glyph ?? "tune")
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        text: String(hitPage.page?.glyph ?? "tune")
+                        iconSize: PrismTheme.dp(22)
+                        color: PrismTheme.voiceOf(hitPage.hue)
                     }
                     Row {
                         x: root.indent

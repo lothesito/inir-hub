@@ -23,6 +23,12 @@ function level(key, label, from, to, step, unit, note, extra) {
     return row
 }
 
+// A choice of looks drawn as what each one gives (DrawnChoices' `art`).
+function drawn(draw, row) {
+    row.draw = draw
+    return row
+}
+
 // A setting of the compositor itself (a row of CompositorSettingRows), written to Niri's or Umbriel's own config.
 function compositor(comp, key, label, kind, note, range) {
     var row = { type: "compositor", comp: comp, key: key, label: label, note: note || "", kind: kind, options: [] }
@@ -95,7 +101,7 @@ var pages = [
                 { type: "color", key: "look.customAccent", label: "Custom", note: "" }
             ] },
             { title: "Glass", rows: [
-                choice("look.material", "Material", [["smoke", "Smoked"], ["frost", "Frosted"], ["fluted", "Fluted"], ["prism", "Prism"], ["glass", "Glass"], ["liquid", "Liquid"], ["blur", "Compositor blur"]]),
+                drawn("glass", choice("look.material", "Material", [["smoke", "Smoked"], ["frost", "Frosted"], ["fluted", "Fluted"], ["prism", "Prism"], ["glass", "Glass"], ["liquid", "Liquid"], ["blur", "Compositor blur"]])),
                 when(level("look.ribWidth", "Rib width", 6, 32, 1, "px"), "nihil.look.material=fluted"),
                 when(level("look.wallpaperFrost", "Frost", 0, 1, 0.01, "percent"), "nihil.look.material=glass"),
                 when(system("appearance.liquid.blur", "Blur", "level", 13, { from: 0, to: 64, step: 1, unit: "px" }), "nihil.look.material=liquid"),
@@ -119,15 +125,16 @@ var pages = [
                 choice("look.titleFont", "Titles", [["geist", "Geist"], ["system", "System"]]),
                 choice("look.font", "Text", [["geist", "Geist"], ["system", "System"]])
             ] },
-            { title: "Pattern", rows: [
-                choice("backdrop.pattern", "Pattern", [[0, "Beam"], [1, "Streaks"], [2, "Haze"], [3, "Plain"]]),
-                level("backdrop.variation", "Variation", 0, 1, 0.01),
-                level("backdrop.glow", "Glow", 0, 2, 0.05, "times")
-            ] },
             { title: "Motion", rows: [
                 choice("motion.open", "How panes open", [["rise", "Rise"], ["unfold", "Unfold"], ["fade", "Fade"], ["none", "At once"]], "The dashboard, menus and popups"),
                 level("look.motion", "Amount of movement", 0, 2, 0.05, "times", "At zero nothing animates"),
                 level("motion.speed", "Animation length", 0.25, 3, 0.05, "times", "Under one is faster")
+            ] },
+            { title: "Glyph effect", rows: [
+                toggle("look.illustratedEmptyStates", "Illustrated empty states"),
+                system("appearance.imageDust", "Glyphs under the pointer", "switch", false, { note: "Pictures and covers come apart into glyphs where you point." }),
+                when(drawn("hand", system("appearance.glyph.hand", "Made of", "choice", "auto", { options: [["auto", "Automatic"], ["type", "Letters"], ["dash", "Dashes"], ["coin", "Discs"], ["tile", "Tiles"], ["dust", "Dust"]] })), "appearance.imageDust"),
+                when(system("appearance.glyph.reach", "Reach", "level", 1, { from: 0.4, to: 1.6, step: 0.1, unit: "times" }), "appearance.imageDust")
             ] }
         ]
     },
@@ -166,6 +173,9 @@ var pages = [
             { title: "Behind the overview", rows: [
                 choice("overview.backdrop", "Background", [["wallpaper", "Blurred wallpaper"], ["pattern", "Pattern"], ["off", "Plain"]]),
                 when(level("overview.backdropWallpaper", "Wallpaper strength", 0, 1, 0.01, "percent"), "nihil.overview.backdrop=wallpaper"),
+                when(drawn("pattern", choice("backdrop.pattern", "Pattern", [[0, "Beam"], [1, "Streaks"], [2, "Haze"], [3, "Plain"]])), "nihil.overview.backdrop=pattern"),
+                when(level("backdrop.variation", "Variation", 0, 1, 0.01), "nihil.overview.backdrop=pattern"),
+                when(level("backdrop.glow", "Glow", 0, 2, 0.05, "times"), "nihil.overview.backdrop=pattern"),
                 compositor("layout", "overview.zoom", "Workspace size", "range", "How big the compositor draws each workspace", [0.2, 0.75, 0.05, "percent"]),
                 compositor("glass", "overview", "Blur behind the overview", "switch")
             ] },
@@ -325,7 +335,7 @@ var pages = [
                 toggle("modules.notifications", "Notification popups")
             ] },
             { title: "Dashboard", rows: [
-                choice("dashboard.sidebar", "Sidebar", [["full", "Icons and names"], ["icons", "Icons only"]]),
+                choice("dashboard.sidebar", "Navigation", [["full", "Icons and names"], ["icons", "Icons only"], ["top", "Top tabs"]]),
                 choice("dashboard.alignment", "Alignment", [["start", "Start"], ["center", "Center"], ["end", "End"]]),
                 level("dashboard.width", "Width", 720, 1600, 10, "px"),
                 level("dashboard.height", "Height", 440, 960, 10, "px"),
@@ -341,10 +351,6 @@ var pages = [
                 choice("notifications.position", "Position", corners),
                 level("notifications.maxVisible", "Shown at once", 1, 8, 1)
             ] },
-            { title: "Lock screen", rows: [
-                toggle("lock.blur", "Blur the wallpaper"),
-                toggle("lock.showBattery", "Show the battery")
-            ] },
             { title: "Windows asking for attention", rows: [
                 choice("attention.mode", "When one asks", [["show", "Notify"], ["focus", "Go to it"], ["hide", "Ignore it"]]),
                 when(toggle("attention.favoritesNotify", "Notify only for pinned apps"), "nihil.attention.mode=show")
@@ -352,13 +358,17 @@ var pages = [
         ]
     },
     {
-        id: "widgets", summary: "Arrange your desktop and customise every widget", title: "Widgets", glyph: "widgets", view: "widgets"
+        id: "widgets", summary: "Edit desktop widgets", title: "Widgets", glyph: "widgets", view: "widgets"
+    },
+    {
+        id: "hub", summary: "Widgets, themes and web apps made by people who use iNiR", title: "Hub", glyph: "extension", view: "hub"
     },
     {
         id: "screens", heading: "This computer", summary: "Resolution, refresh, rotation, colour and Night Light", title: "Screens", glyph: "desktop",
         sections: [
             { title: "Screen", screenPicker: true, group: "Screen", rows: [] },
             compositorGroup("Colour", "Colour"),
+            compositorGroup("Graphics", "Graphics"),
             { title: "Night Light", rows: [
                 system("light.night.automatic", "On a schedule", "switch", false),
                 system("light.night.from", "From", "text", "19:00", { when: "light.night.automatic", placeholder: "19:00" }),
@@ -376,6 +386,7 @@ var pages = [
     {
         id: "windows", summary: "Layout, borders, corners, tabs and motion", title: "Windows", glyph: "windows",
         sections: [
+            compositorGroup("Arrangement", "Arrangement"),
             compositorGroup("Layout", "Layout"),
             compositorGroup("Borders", "Borders"),
             compositorGroup("Shape", "Shape"),
@@ -415,14 +426,14 @@ var pages = [
                        { from: 0, to: 120000, step: 5000, unit: "s", fit: 0, fitLabel: "No limit" })
             ] },
             { title: "Sound pack", rows: [
-                system("sounds.pack", "Sound pack", "choice", "auto", { source: "soundPacks" }),
+                system("sounds.pack", "Sound pack", "choice", "orbit", { source: "soundPacks" }),
                 action("previewSoundPack", "Preview", "", "Preview"),
-                system("sounds.session", "Startup and lock", "switch", true),
+                system("sounds.session", "Startup and lock", "switch", false),
                 system("sounds.ui", "Interface sounds", "switch", false),
                 system("sounds.uiVolume", "Interface volume", "level", 0.6, { from: 0, to: 1, step: 0.05, unit: "percent", when: "sounds.ui" })
             ] },
             { title: "Sounds", rows: [
-                system("sounds.notifications", "Play a sound for notifications", "switch", true),
+                system("sounds.notifications", "Play a sound for notifications", "switch", false),
                 system("sounds.volume", "Alert volume", "level", 0.5, { from: 0, to: 1, step: 0.05, unit: "percent" }),
                 system("sounds.timer", "Timers", "switch", false),
                 system("sounds.pomodoro", "Focus sessions", "switch", false),
@@ -439,6 +450,30 @@ var pages = [
     {
         id: "power", summary: "Battery, sleep, lock and game mode", title: "Power and lock", glyph: "power",
         sections: [
+            { title: "Login screen", rows: [
+                action("editLogin", "Edit login screen (experimental)", "Early experimental feature. Changes may affect sign-in. Keep your working SDDM theme and a recovery method; not recommended for everyday use.", "Edit"),
+                system("lock.loginScreen", "Login screen", "choice", "auto", {
+                    options: [["auto", "Automatic"], ["classic", "Classic"], ["iris", "iRiS"], ["waffle", "Waffle"], ["nihil", "NiHiL"]],
+                    keywords: ["SDDM", "greeter", "login", "boot"],
+                    note: "Where you sign in after starting the computer. Automatic wears the look of the family you use."
+                }),
+                system("lock.loginStyle", "Login style", "choice", "lens", {
+                    options: [["cover", "Cover"], ["frame", "Frame"], ["lens", "Lens"]],
+                    when: "lock.loginScreen=iris", keywords: ["SDDM", "greeter"]
+                })
+            ] },
+            { title: "Lock screen", rows: [
+                system("lock.launchOnStartup", "Lock when the session starts", "switch", false),
+                system("lock.security.requirePasswordToPower", "Require password to power off/restart", "switch", false),
+                system("lock.security.unlockKeyring", "Unlock the keyring", "switch", true, { note: "Your password also opens the keyring" }),
+                system("lock.useHyprlock", "Lock with Hyprlock", "switch", false),
+                when(toggle("lock.blur", "Blur the wallpaper"), "!lock.useHyprlock"),
+                when(level("lock.blurRadius", "Blur radius", 4, 96, 2, "px"), "!lock.useHyprlock & nihil.lock.blur"),
+                when(level("lock.dim", "Dim wallpaper", 0, 1, 0.01, "percent"), "!lock.useHyprlock"),
+                when(toggle("lock.showDate", "Show date"), "!lock.useHyprlock"),
+                when(toggle("lock.showBattery", "Show the battery"), "!lock.useHyprlock"),
+                system("lock.enableAnimation", "Play live wallpapers on the lock screen", "switch", false, { when: "!lock.useHyprlock" })
+            ] },
             { title: "Battery", rows: [
                 system("battery.low", "Low battery", "level", 20, { from: 5, to: 50, step: 5, unit: "share" }),
                 system("battery.critical", "Critical battery", "level", 5, { from: 1, to: 20, step: 1, unit: "share" }),
@@ -459,12 +494,6 @@ var pages = [
                 system("idle.onBattery.lockTimeout", "On battery, lock after", "choice", 300, { options: idleTimes, when: "idle.onBattery.enable" }),
                 system("idle.onBattery.suspendTimeout", "On battery, suspend after", "choice", 600, { options: idleTimes, when: "idle.onBattery.enable" })
             ] },
-            { title: "Lock", rows: [
-                system("lock.launchOnStartup", "Lock when the session starts", "switch", false),
-                system("lock.security.unlockKeyring", "Unlock the keyring", "switch", true, { note: "Your password also opens the keyring" }),
-                system("lock.enableAnimation", "Play live wallpapers on the lock screen", "switch", false),
-                system("lock.useHyprlock", "Lock with Hyprlock", "switch", false)
-            ] },
             { title: "Game mode", rows: [
                 system("gameMode.autoDetect", "Turn on for fullscreen apps", "switch", true),
                 system("gameMode.disableAnimations", "Stop shell animations", "switch", false),
@@ -481,11 +510,20 @@ var pages = [
         sections: [
             { title: "Wallpaper", rows: [
                 action("wallpapers", "Choose a wallpaper", "", "Open"),
+                toggle("look.livePreview", "Preview on the desktop"),
                 action("nextWallpaper", "Next wallpaper", "From the same folder", "Next"),
                 system("wallpapers.directory", "Wallpapers folder", "text", "", { placeholder: "~/Pictures/Wallpapers" }),
                 system("background.fillMode", "Scaling", "choice", "fill", { options: [["fill", "Fill"], ["fit", "Fit"], ["stretch", "Stretch"], ["tile", "Tile"]] }),
                 system("background.parallax.enable", "Parallax", "switch", false, { when: "background.fillMode=fill", note: "It drifts a little as you change workspace" }),
                 system("background.multiMonitor.enable", "A wallpaper per screen", "switch", false, { when: "#screens" })
+            ] },
+            { title: "From the web", rows: [
+                system("wallhaven.enable", "Wallpapers from the web", "switch", true, { keywords: ["online", "download", "live", "wallhaven"] }),
+                system("wallhaven.sources", "Sources", "pieces", ["wallhaven", "live"], { when: "wallhaven.enable",
+                    note: "The catalogs beside your wallpapers. Live ones are videos.",
+                    options: [["wallhaven", "Wallhaven"], ["commons", "Wikimedia Commons"], ["konachan", "Konachan"], ["yandere", "yande.re"],
+                              ["live", "MotionBGs"], ["moewalls", "MoeWalls"], ["lw4f", "LiveWallpapers4Free"], ["safebooru", "Safebooru"], ["danbooru", "Danbooru"], ["desktophut", "DesktopHut"], ["sakuga", "Sakugabooru"], ["commonsvideo", "Commons Video"]],
+                    keywords: ["online", "provider", "catalog", "motionbgs", "moewalls", "livewallpapers4free", "commons", "konachan", "yandere", "live"] })
             ] },
             { title: "Shuffle", rows: [
                 system("background.autoWallpaper.enable", "Shuffle wallpapers", "switch", false),
@@ -495,7 +533,7 @@ var pages = [
             ] },
             { title: "Change", rows: [
                 system("background.transition.enable", "Animate the change", "switch", true),
-                system("background.transition.type", "Style", "choice", "random", { when: "background.transition.enable", options: [
+                system("background.transition.type", "Style", "choice", "crossfade", { when: "background.transition.enable", options: [
                     ["none", "None"], ["crossfade", "Fade"], ["simple", "Simple"], ["left", "From left"], ["right", "From right"],
                     ["top", "From top"], ["bottom", "From bottom"], ["wipe", "Wipe"], ["wave", "Wave"], ["grow", "Grow"],
                     ["center", "Center"], ["any", "Any"], ["outer", "Outer"], ["random", "Random"], ["circleSelect", "Circle shader"],
@@ -503,8 +541,10 @@ var pages = [
                     ["pixelate", "Pixelate"], ["stripes", "Stripes"], ["crt", "CRT"], ["dissolve", "Dissolve"], ["glitch", "Glitch"],
                     ["ripple", "Ripple"], ["shatter", "Shatter"], ["inirMelt", "iNiR Melt"], ["inirVeil", "Chromatic Veil"],
                     ["inirFracture", "Glass Fracture"], ["inirInk", "Sumi Wash"], ["inirPrism", "Prism Slices"],
+                    ["photoCutout", "Photo Cutout"], ["cropRelay", "Crop Relay"], ["softWarp", "Soft Warp"],
+                    ["filmGate", "Film Gate"], ["silkFold", "Silk Fold"], ["glassTide", "Glass Tide"], ["orbitPrint", "Orbit Print"],
                     ["shaderRandom", "Random shader"]] }),
-                system("background.transition.duration", "Duration", "level", 800, { from: 200, to: 3000, step: 100, unit: "ms", when: "background.transition.enable" })
+                system("background.transition.duration", "Duration", "level", 0, { from: 0, to: 6000, step: 100, unit: "ms", fit: 0, fitLabel: "Automatic", when: "background.transition.enable" })
             ] },
             { title: "Effects", rows: [
                 system("background.effects.glyphs.enable", "Draw the wallpaper as glyphs", "switch", false, { note: "Pictures, GIFs and videos are redrawn as glowing characters." }),
@@ -517,6 +557,7 @@ var pages = [
                 system("background.pauseAnimationOnBattery", "Pause on battery", "switch", true)
             ] },
             { title: "Apps take the colours", rows: [
+                when(toggle("look.materialForApps", "The shell's material"), "appearance.theme=auto"),
                 system("appearance.wallpaperTheming.enableAppsAndShell", "GTK and KDE apps", "switch", true),
                 system("appearance.wallpaperTheming.enableQtApps", "Qt apps", "switch", true, { when: "appearance.wallpaperTheming.enableAppsAndShell" }),
                 system("appearance.wallpaperTheming.enableTerminal", "Terminals", "switch", true),
@@ -551,7 +592,9 @@ var pages = [
             { title: "Desktop", rows: [
                 system("panelFamily", "Family", "choice", "nihil", { source: "families", note: "The whole desktop changes to it" }),
                 system("familyTransitionAnimation", "Animate the switch", "switch", true),
-                toggle("settings.overlay", "Settings over the desktop", "Opens inside the shell, with the desktop in sight, instead of in a window")
+                toggle("settings.overlay", "Settings over the desktop", "Opens inside the shell, with the desktop in sight, instead of in a window"),
+                choice("settings.density", "Settings density", [["comfortable", "Comfortable"], ["compact", "Compact"]]),
+                level("settings.sidebarWidth", "Navigation width", 200, 320, 4, "px")
             ] },
             { title: "Weather", rows: [
                 system("weather.enable", "Weather", "switch", true),

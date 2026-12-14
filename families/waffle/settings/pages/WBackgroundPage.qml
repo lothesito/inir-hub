@@ -9,6 +9,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.functions as CF
+import qs.modules.common.glyph
 import qs.modules.waffle.looks
 import qs.modules.waffle.settings
 
@@ -331,6 +332,13 @@ WSettingsPage {
                                 }
                             }
                         }
+                    }
+                    GlyphField {
+                        anchors.fill: mainThumbImg
+                        source: mainThumbImg
+                        tracker: mainWpThumb
+                        active: mainThumbImg.visible
+                        tint: Lattice.accent
                     }
                     Image {
                         visible: !mainWpThumb.fileIsDir && WallpaperListener.isVideoPath(mainWpThumb.filePath)
@@ -939,7 +947,7 @@ WSettingsPage {
                                     return
                                 Config.setNestedValue("appearance.wallpaperTheming.useBackdropForColors", checked)
                                 if (checked && !(root.wBackdrop.useMainWallpaper ?? true)) {
-                                    Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch"])
+                                    Quickshell.execDetached([...Directories.wallpaperSwitchCommand, "--noswitch"])
                                 }
                             }
                         }
@@ -1135,6 +1143,35 @@ WSettingsPage {
     }
 
     WSettingsCard {
+        title: Translation.tr("Wallpapers from the web")
+        icon: "globe-search"
+
+        WSettingsSwitch {
+            label: Translation.tr("Search online in the wallpaper picker")
+            icon: "globe-search"
+            description: Translation.tr("Pictures and live wallpapers beside your folders")
+            checked: Config.options?.wallhaven?.enable ?? true
+            onToggled: checked => root.setNestedValueWhenReady("wallhaven.enable", checked)
+        }
+
+        // One switch per catalog (`wallhaven.sources`): the picker lists only the ones that are on.
+        Repeater {
+            model: (Config.options?.wallhaven?.enable ?? true) ? Wallhaven.wallpaperProviderIds : []
+            delegate: WSettingsSwitch {
+                required property string modelData
+                label: Wallhaven.providerName(modelData)
+                icon: Wallhaven.isLive(modelData) ? "video" : "image"
+                description: Wallhaven.isLive(modelData) ? Translation.tr("Live wallpapers") : Translation.tr("Pictures")
+                checked: Wallhaven.pickedProviderIds.includes(modelData)
+                onToggled: checked => {
+                    if (root.settingsHandlersReady && checked !== Wallhaven.pickedProviderIds.includes(modelData))
+                        Wallhaven.setPicked(modelData, checked)
+                }
+            }
+        }
+    }
+
+    WSettingsCard {
         title: Translation.tr("Wallpaper transitions")
         icon: "arrow-sync"
 
@@ -1187,6 +1224,13 @@ WSettingsPage {
                 { value: "inirFracture", displayName: Translation.tr("Glass Fracture") },
                 { value: "inirInk", displayName: Translation.tr("Sumi Wash") },
                 { value: "inirPrism", displayName: Translation.tr("Prism Slices") },
+                { value: "photoCutout", displayName: Translation.tr("Photo Cutout") },
+                { value: "cropRelay", displayName: Translation.tr("Crop Relay") },
+                { value: "softWarp", displayName: Translation.tr("Soft Warp") },
+                { value: "filmGate", displayName: Translation.tr("Film Gate") },
+                { value: "silkFold", displayName: Translation.tr("Silk Fold") },
+                { value: "glassTide", displayName: Translation.tr("Glass Tide") },
+                { value: "orbitPrint", displayName: Translation.tr("Orbit Print") },
                 { value: "shaderRandom", displayName: Translation.tr("Random shader") }
             ]
             onSelected: value => root.setNestedValueWhenReady("background.transition.type", value)
@@ -1213,10 +1257,11 @@ WSettingsPage {
             icon: "timer"
             description: Translation.tr("How long the wallpaper transition takes")
             suffix: " ms"
-            from: 200
-            to: 3000
+            from: 0
+            to: 6000
             stepSize: 100
-            value: Config.options?.background?.transition?.duration ?? 800
+            specialValueText: Translation.tr("Automatic")
+            value: Config.options?.background?.transition?.duration ?? 0
             onValueChanged: root.setNestedValueWhenReady("background.transition.duration", value)
         }
     }
@@ -1391,7 +1436,7 @@ WSettingsPage {
                             return
                         Config.setNestedValue("appearance.wallpaperTheming.useBackdropForColors", checked)
                         if (checked && !(root.wBackdrop.useMainWallpaper ?? true)) {
-                            Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--noswitch"])
+                            Quickshell.execDetached([...Directories.wallpaperSwitchCommand, "--noswitch"])
                         }
                     }
                 }

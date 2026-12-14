@@ -612,7 +612,7 @@ Item {
                 columnSpacing: Math.round(10 * root.d)
                 // Keep the full scroll range even when a card has no delegate loaded.
                 readonly property real cardWidth: Math.max(0, (width - (columns - 1) * columnSpacing) / columns)
-                readonly property int cardHeight: Math.round(Math.max(132 * root.d, cardWidth * 0.66))
+                readonly property int cardHeight: Math.round(Math.max(150 * root.d, cardWidth * 0.8))
                 readonly property real stride: cardHeight + rowSpacing
                 // Change the active range once per row, not on each pixel of scrolling.
                 readonly property int firstRow: Math.floor((sheetFlick.contentY - y) / stride) - 1

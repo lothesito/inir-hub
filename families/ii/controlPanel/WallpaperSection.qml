@@ -7,6 +7,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
+import qs.modules.common.glyph
 import Quickshell
 
 PanelSurface {
@@ -122,6 +123,11 @@ PanelSurface {
                     maskSource: previewMask
                 }
             }
+            GlyphField {
+                anchors.fill: parent
+                source: wallpaperPreview
+                radius: previewMask.radius
+            }
 
             // Dark fade at bottom (masked to match preview corners)
             Item {
@@ -165,7 +171,7 @@ PanelSurface {
                 onSelected: newValue => {
                     Config.setNestedValue("appearance.palette.type", newValue)
                     if (ThemeService.isAutoTheme) {
-                        Quickshell.execDetached(["bash", "-c", '"$1" --noswitch --type "$2"', "_", Directories.wallpaperSwitchScriptPath, String(newValue)]);
+                        Quickshell.execDetached([...Directories.wallpaperSwitchCommand, "--noswitch", "--type", String(newValue)]);
                     } else {
                         const hex = MaterialThemeLoader.colorToHex(Appearance.m3colors.m3primary)
                         const mode = Appearance.m3colors.darkmode ? "dark" : "light"

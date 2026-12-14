@@ -20,7 +20,7 @@ Item {
     property bool selected: false
     property int thumbnailWidth: 280
     property int thumbnailHeight: 180
-    readonly property int pad: Looks.dp(8)
+    readonly property int pad: Lattice.space4
     readonly property int headerHeight: Looks.dp(28)
 
     signal clicked
@@ -31,18 +31,14 @@ Item {
     Rectangle {
         id: plate
         anchors.fill: parent
-        radius: Looks.radius.large + root.pad / 2
-        color: root.selected ? Qt.alpha(Looks.colors.fg, Looks.dark ? 0.1 : 0.07)
-            : mouseArea.containsMouse ? Qt.alpha(Looks.colors.fg, Looks.dark ? 0.06 : 0.04) : "transparent"
+        radius: Lattice.radiusPanel
+        color: mouseArea.pressed ? Lattice.subtlePressed
+            : root.selected || mouseArea.containsMouse ? Lattice.subtleHover : "transparent"
         border.width: root.selected ? 2 : 0
-        border.color: Looks.colors.accent
-        scale: mouseArea.pressed ? 0.97 : 1
+        border.color: Lattice.accent
 
         Behavior on color {
             ColorAnimation { duration: Looks.transition.enabled ? Looks.transition.duration.fast : 0 }
-        }
-        Behavior on scale {
-            NumberAnimation { duration: Looks.transition.enabled ? Looks.transition.duration.fast : 0; easing.type: Easing.OutCubic }
         }
 
         RowLayout {
@@ -59,13 +55,13 @@ Item {
             spacing: Looks.dp(8)
 
             IconImage {
-                implicitSize: Looks.dp(18)
+                implicitSize: Lattice.iconSize
                 source: root.item?.icon ?? ""
             }
             WText {
                 Layout.fillWidth: true
                 text: root.item?.title || root.item?.appName || ""
-                font.pixelSize: Looks.font.pixelSize.normal
+                font.pixelSize: Lattice.caption
                 font.weight: root.selected ? Looks.font.weight.strong : Looks.font.weight.regular
                 elide: Text.ElideRight
             }
@@ -96,7 +92,7 @@ Item {
                 margins: root.pad
             }
             height: root.thumbnailHeight
-            radius: Looks.radius.large
+            radius: Lattice.radiusControl
             color: Qt.alpha(Looks.colors.fg, Looks.dark ? 0.05 : 0.04)
 
             // the app, while no picture of the window is in
@@ -111,7 +107,7 @@ Item {
                 id: still
                 anchors.fill: parent
                 source: WindowPreviewService.getPreviewUrl(root.item?.id ?? -1)
-                fillMode: Image.PreserveAspectCrop
+                fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 cache: false
                 sourceSize.width: root.thumbnailWidth

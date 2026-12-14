@@ -232,6 +232,7 @@ Item {
 
                         CalendarWidget {
                             id: calWidget
+                            showExpandButton: false
                             anchors.fill: parent
                             anchors.margins: root.compactGridSpacing
                             onDayWithEventsClicked: (date) => {
@@ -436,6 +437,7 @@ Item {
                 anchors.fill: parent
 
                 TodoWidget {
+                    showExpandButton: false
                     anchors.fill: parent
                     anchors.margins: root.compactGridSpacing
                 }
@@ -1855,7 +1857,7 @@ Item {
             Quickshell.execDetached(["hyprctl", "reload"])
         else if (CompositorService.isNiri)
             Quickshell.execDetached(["niri", "msg", "action", "load-config-file"])
-        Quickshell.execDetached(["bash", Quickshell.shellPath("scripts/restart-shell.sh")])
+        Quickshell.execDetached([Directories.inir, "restart", "-c", Directories.shellRootPath])
     }
 
     function doSettings() {
@@ -2095,7 +2097,7 @@ Item {
                             text: Notifications.silent ? "notifications_active" : "notifications_off"
                             iconSize: 16
                             color: Notifications.silent
-                                ? (bg.zzzEverywhere ? Appearance.zzz.onSticker
+                                ? (bg.zzzEverywhere ? Appearance.zzz.inkOnSticker
                                     : bg.inirEverywhere ? Appearance.inir.colOnSecondaryContainer
                                     : bg.angelEverywhere ? Appearance.angel.colOnPrimary
                                     : Appearance.colors.colOnSecondaryContainer)
@@ -2111,7 +2113,7 @@ Item {
                                 : Translation.tr("Enable DND")
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Notifications.silent
-                                ? (bg.zzzEverywhere ? Appearance.zzz.onSticker
+                                ? (bg.zzzEverywhere ? Appearance.zzz.inkOnSticker
                                     : bg.inirEverywhere ? Appearance.inir.colOnSecondaryContainer
                                     : bg.angelEverywhere ? Appearance.angel.colOnPrimary
                                     : Appearance.colors.colOnSecondaryContainer)

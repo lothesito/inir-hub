@@ -21,8 +21,8 @@ Item {
     property string lastCopiedEntry: ""
     property bool showClearConfirmation: false
 
-    implicitWidth: pane.implicitWidth + 24
-    implicitHeight: pane.implicitHeight + 24
+    implicitWidth: pane.implicitWidth + 2 * Lattice.space4
+    implicitHeight: pane.implicitHeight + 2 * Lattice.space4
 
     function close() {
         root.closed()
@@ -180,11 +180,11 @@ Item {
     WPane {
         id: pane
         anchors.centerIn: parent
-        radius: Looks.radius.large
-        screenX: (Quickshell.screens[0]?.width ?? 1920) / 2 - pane.width / 2
-        screenY: (Quickshell.screens[0]?.height ?? 1080) / 2 - pane.height / 2
-        screenWidth: Quickshell.screens[0]?.width ?? 1920
-        screenHeight: Quickshell.screens[0]?.height ?? 1080
+        radius: Lattice.radiusPanel
+        screenX: screenWidth - width - Lattice.space4
+        screenY: Lattice.barBottom ? screenHeight - Lattice.barReach - height - Lattice.space4 : Lattice.barReach + Lattice.space4
+        screenWidth: root.QsWindow.window?.screen?.width ?? 1920
+        screenHeight: root.QsWindow.window?.screen?.height ?? 1080
 
         contentItem: ColumnLayout {
             spacing: 0
@@ -192,8 +192,8 @@ Item {
             // Header with search
             FooterRectangle {
                 Layout.fillWidth: true
-                implicitHeight: Looks.dp(60)
-                color: Looks.colors.bgPanelFooter
+                implicitHeight: Lattice.s(52)
+                color: "transparent"
 
                 RowLayout {
                     anchors.fill: parent
@@ -201,21 +201,9 @@ Item {
                     anchors.rightMargin: 12
                     spacing: 12
 
-                    // the clipboard on an accent tile, as each Waffle panel leads with its own
-                    Rectangle {
-                        implicitWidth: Looks.dp(32)
-                        implicitHeight: Looks.dp(32)
-                        radius: Looks.radius.medium
-                        color: Looks.colors.accent
-                        FluentIcon {
-                            anchors.centerIn: parent
-                            icon: "copy"
-                            implicitSize: Looks.dp(17)
-                            color: Looks.colors.accentFg
-                        }
-                    }
-
                     WText {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
                         text: Translation.tr("Clipboard history")
                         font.pixelSize: Looks.font.pixelSize.larger
                         font.weight: Looks.font.weight.strong
@@ -237,8 +225,6 @@ Item {
                             font.weight: Looks.font.weight.strong
                         }
                     }
-
-                    Item { Layout.fillWidth: true }
 
                     WPanelIconButton {
                         visible: !root.showClearConfirmation && root.totalCount > 0
@@ -289,7 +275,7 @@ Item {
             FooterRectangle {
                 Layout.fillWidth: true
                 implicitHeight: 48
-                color: Looks.colors.bgPanelFooter
+                color: "transparent"
 
                 Rectangle {
                     anchors.fill: parent
@@ -368,25 +354,28 @@ Item {
             // Clipboard list
             BodyRectangle {
                 Layout.fillWidth: true
-                implicitWidth: 450
-                implicitHeight: 450
+                color: "transparent"
+                implicitWidth: Lattice.s(358)
+                implicitHeight: Math.max(Lattice.s(128), Math.min(Lattice.s(420), pane.screenHeight - Lattice.s(260),
+                    root.totalCount ? clipboardList.contentHeight + Lattice.space8 : Lattice.s(200)))
 
                 ListView {
                     id: clipboardList
                     anchors.fill: parent
-                    anchors.margins: 16
+                    anchors.margins: Lattice.space5
                     clip: true
-                    spacing: Looks.dp(6)
-                    highlightMoveDuration: 100
+                    spacing: Lattice.space3
+                    highlightMoveDuration: Lattice.quick
                     currentIndex: 0
 
                     model: filteredClipboardModel
 
                     highlight: Rectangle {
                         color: "transparent"
-                        radius: Looks.radius.large
-                        border.width: 1
-                        border.color: Qt.alpha(Looks.colors.accent, 0.6)
+                        radius: Lattice.radiusControl
+                        border.width: 2
+                        border.color: Lattice.accent
+                        z: 2
                     }
 
                     delegate: WaffleClipboardItem {
@@ -440,19 +429,12 @@ Item {
                             pose: root.searchText.length > 0 ? "fisheye-inspect" : "box-hideout"
                         }
 
-                        Rectangle {
+                        LEmptyIcon {
                             visible: !emptyMascot.active
                             Layout.alignment: Qt.AlignHCenter
-                            implicitWidth: Looks.dp(64)
-                            implicitHeight: Looks.dp(64)
-                            radius: Looks.radius.xLarge
-                            color: Qt.alpha(Looks.colors.accent, Looks.dark ? 0.18 : 0.12)
-                            FluentIcon {
-                                anchors.centerIn: parent
-                                icon: root.searchText.length > 0 ? "search" : "copy"
-                                implicitSize: Looks.dp(28)
-                                color: Looks.colors.accent
-                            }
+                            Layout.preferredWidth: Lattice.s(150)
+                            Layout.preferredHeight: Lattice.s(illustrated ? 104 : 44)
+                            icon: root.searchText.length > 0 ? "search" : "copy"
                         }
 
                         WText {
@@ -483,19 +465,20 @@ Item {
             // Footer with keyboard hints
             FooterRectangle {
                 Layout.fillWidth: true
-                implicitHeight: 36
+                implicitHeight: Lattice.s(60)
 
-                RowLayout {
+                GridLayout {
+                    columns: 3
+                    rowSpacing: 0
+                    columnSpacing: Lattice.space2
                     anchors.fill: parent
                     anchors.leftMargin: Looks.dp(16)
                     anchors.rightMargin: Looks.dp(16)
-                    spacing: Looks.dp(14)
 
                     Hint { keyLabel: "↑↓"; label: Translation.tr("Navigate") }
                     Hint { keyLabel: "Enter"; label: Translation.tr("Paste") }
                     Hint { keyLabel: "Del"; label: Translation.tr("Delete") }
                     Hint { keyLabel: "Ctrl+P"; label: Translation.tr("Pin") }
-                    Item { Layout.fillWidth: true }
                     Hint { keyLabel: "Esc"; label: Translation.tr("Close") }
                 }
             }

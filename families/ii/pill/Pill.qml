@@ -203,7 +203,7 @@ Item {
      * Toasts and open surfaces still show.
      */
     readonly property bool fsCovered: {
-        if (!CompositorService.isNiri)
+        if (!(CompositorService.fullscreenStateSupported ?? CompositorService.isNiri))
             return GameMode.hasAnyFullscreenWindow;
         return GameMode.hasFullscreenOnOutput(screenName);
     }

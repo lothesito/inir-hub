@@ -28,7 +28,10 @@ ContentPage {
             "sounds": "audio",
             "time": "locale",
             "work safety": "safety",
-            "lock screen": "safety"
+            "lock screen": "safety",
+            "login screen": "safety",
+            "login style": "safety",
+            "sddm": "safety"
         })
         options: [
             { displayName: Translation.tr("Audio"), icon: "volume_up", value: "audio" },
@@ -42,7 +45,7 @@ ContentPage {
     Process {
         id: translationProc
         property string locale: ""
-        command: [Directories.aiTranslationScriptPath, translationProc.locale]
+        command: [Directories.inir, "__gemini-translate", Directories.shellRootPath, translationProc.locale]
     }
 
     SettingsTaskLoader {
@@ -438,7 +441,7 @@ ContentPage {
                     setting: "sounds.session"
                     buttonIcon: "power_settings_new"
                     text: Translation.tr("Startup and lock")
-                    checked: Config.options?.sounds?.session ?? true
+                    checked: Config.options?.sounds?.session ?? false
                     onCheckedChanged: Config.setNestedValue("sounds.session", checked)
                     StyledToolTip {
                         text: Translation.tr("A chime when the desktop starts, locks and unlocks")
@@ -528,7 +531,7 @@ ContentPage {
                     setting: "sounds.notifications"
                     buttonIcon: "notifications"
                     text: Translation.tr("Notifications")
-                    checked: Config.options?.sounds?.notifications ?? true
+                    checked: Config.options?.sounds?.notifications ?? false
                     onCheckedChanged: {
                         Config.setNestedValue("sounds.notifications", checked);
                     }
@@ -1289,18 +1292,38 @@ ContentPage {
             }
 
             ContentSubsection {
-                visible: MaterialThemeLoader.loginScreenInstalled
-                title: Translation.tr("Login screen")
+                title: Translation.tr("Login screen") + " · SDDM"
                 tooltip: Translation.tr("Where you sign in after starting the computer. Automatic wears the look of the family you use.")
 
+                StyledText {
+                    Layout.fillWidth: true
+                    visible: !MaterialThemeLoader.loginScreenInstalled
+                    wrapMode: Text.Wrap
+                    color: Appearance.colors.colSubtext
+                    text: Translation.tr("Not installed yet: run iNiR's setup and choose Extras, Install ii-pixel-sddm.")
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Appearance.colors.colSubtext
+                    text: Translation.tr("Early experimental feature. Changes may affect sign-in. Keep your working SDDM theme and a recovery method; not recommended for everyday use.")
+                }
+                RippleButtonWithIcon {
+                    mainText: Translation.tr("Edit login screen (experimental)")
+                    materialIcon: "edit"
+                    onClicked: MaterialThemeLoader.editLogin()
+                }
                 ConfigSelectionArray {
+                    enabled: MaterialThemeLoader.loginScreenInstalled
                     setting: "lock.loginScreen"
                     currentValue: Config.options?.lock?.loginScreen ?? "auto"
                     options: [
                         { displayName: Translation.tr("Automatic"), icon: "auto_awesome", value: "auto" },
                         { displayName: Translation.tr("Classic"), icon: "lock", value: "classic" },
                         { displayName: Translation.tr("iRiS"), icon: "blur_on", value: "iris" },
-                        { displayName: Translation.tr("Waffle"), icon: "grid_view", value: "waffle" }
+                        { displayName: Translation.tr("Waffle"), icon: "grid_view", value: "waffle" },
+                        { displayName: Translation.tr("NiHiL"), icon: "blur_circular", value: "nihil" }
                     ]
                     onSelected: (newValue) => Config.setNestedValue("lock.loginScreen", newValue)
                 }

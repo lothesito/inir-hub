@@ -19,19 +19,17 @@ QtObject {
         owner: "waffle",
         // Leaving Waffle closes its panels, so they don't come back open with it.
         family: {
-            leave: () => {
-                WaffleState.actionCenterOpen = false
-                WaffleState.notificationCenterOpen = false
-                WaffleState.widgetsOpen = false
-                WaffleState.altSwitcherOpen = false
-                WaffleState.clipboardOpen = false
-                WaffleState.taskViewOpen = false
-            }
+            leave: () => WaffleState.closeAll()
         },
         taskview: {
-            toggle: () => { WaffleState.taskViewOpen = !WaffleState.taskViewOpen },
-            open: () => { WaffleState.taskViewOpen = true },
+            toggle: () => { if (WaffleState.taskViewOpen) WaffleState.taskViewOpen = false; else WaffleState.openTaskView("") },
+            open: () => { WaffleState.openTaskView("") },
             close: () => { WaffleState.taskViewOpen = false }
+        },
+        controlPanel: {
+            toggle: () => { WaffleState.actionCenterOpen = !WaffleState.actionCenterOpen },
+            open: () => { WaffleState.actionCenterOpen = true },
+            close: () => { WaffleState.actionCenterOpen = false }
         },
         overview: {
             toggle: () => { GlobalStates.searchOpen = !GlobalStates.searchOpen },
@@ -50,16 +48,11 @@ QtObject {
                 case "waffle-action-center": WaffleState.actionCenterOpen = true; return true
                 case "waffle-notification-center": WaffleState.notificationCenterOpen = true; return true
                 case "waffle-widgets": WaffleState.widgetsOpen = true; return true
-                case "waffle-taskview": WaffleState.taskViewOpen = true; return true
+                case "waffle-taskview": WaffleState.openTaskView(""); return true
                 }
                 return false
             },
-            close: () => {
-                WaffleState.actionCenterOpen = false
-                WaffleState.notificationCenterOpen = false
-                WaffleState.widgetsOpen = false
-                WaffleState.taskViewOpen = false
-            }
+            close: () => WaffleState.closeAll()
         },
         clipboard: {
             open: () => { WaffleState.clipboardOpen = true },

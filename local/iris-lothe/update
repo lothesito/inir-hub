@@ -29,7 +29,8 @@ hub_status() {
     timeout 90 "$cli" hub status --json --max-age 0 | jq -er '
       if .ok and any(.sources[]; .source == "https://inir.space/hub/index.json" and
           (.error // "") == "" and .count > 0) then
-        [.items[] | select(.update and .compatible and (.blocked // "") == "") | .id] | join(" ")
+        [.items[] | select(.update and .compatible and (.blocked // "") == ""
+            and (.reachReview == null) and (.sourceOffline != true) and (.conflict != true)) | .id] | join(" ")
       else error("No se pudo validar el catálogo oficial") end'
 }
 installed() { jq -er '.commit | select(test("^[0-9a-f]{7,40}$"))' "$runtime/version.json"; }
@@ -38,7 +39,7 @@ current=$(installed)
 pending=$(hub_status)
 qs() { timeout 6 "$HOME/.local/share/inir/runtime/current/bin/qs" -p "$runtime" ipc "$@"; }
 if [[ "$target" == "$current"* && -z "$pending" ]] && python3 "$dir/overlay.py" status; then
-    echo "iNiR $current y Hub al día."
+    echo "iNiR $current sin actualizaciones automáticas pendientes."
     exit 0
 fi
 if [[ -s "$marker" ]] && grep -Eq '^(progress:|updating|running)' "$marker"; then
@@ -62,8 +63,7 @@ fi
 # Setup may report success after restoring a snapshot. Check both sources again.
 current=$(installed)
 [[ "$target" == "$current"* ]]
-pending=$(hub_status)
-if [[ -n "$pending" ]]; then echo "Pendientes tras actualizar: $pending" >&2; exit 1; fi
+# Repair the local family even when another Hub item still needs attention.
 if ! python3 "$dir/overlay.py" status; then
     # A Hub-only installation can change the files without restarting inir.service.
     python3 "$dir/overlay.py" apply
@@ -77,4 +77,6 @@ for _ in {1..15}; do
     sleep 2
 done
 qs call lock status | grep -qxE 'locked|unlocked'
+pending=$(hub_status)
+if [[ -n "$pending" ]]; then echo "Pendientes tras actualizar: $pending" >&2; exit 1; fi
 echo "Actualización verificada en iNiR $current."

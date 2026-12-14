@@ -8,8 +8,8 @@ import qs.modules.common.pill
 
 /**
  * Recorder surface: start/stop screen recording from the pill. Upstream's
- * recorder carried its own 1400-line wf-recorder pipeline; iNiR already owns
- * one (scripts/videos/record.sh + RecorderStatus), so this surface is a thin
+ * recorder carried its own recording pipeline; iNiR already owns
+ * one (native CLI + RecorderStatus), so this surface is a thin
  * Ricelin-dialect face over that — two capture actions, the configured audio
  * profile, and a live elapsed counter while a recording runs.
  */
@@ -60,7 +60,7 @@ PillSurface {
     }
 
     function start(fullscreen) {
-        const args = ["bash", Directories.recordScriptPath];
+        const args = Directories.recordCommand.slice();
         if (fullscreen)
             args.push("--fullscreen");
         if (root.withSound)
@@ -73,7 +73,7 @@ PillSurface {
     }
 
     function stop() {
-        Quickshell.execDetached(["bash", Directories.recordScriptPath, "--stop"]);
+        Quickshell.execDetached(Directories.recordCommand.concat(["--stop"]));
         RecorderStatus.scheduleQuickCheck();
     }
 

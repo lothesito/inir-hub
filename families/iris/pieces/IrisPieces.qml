@@ -218,6 +218,7 @@ QtObject {
 
     readonly property int trayCount: SystemTray.items.values.filter(item => item && item.id).length
     function available(id: string): bool {
+        if (id === "workspaces" && !CompositorService.isNiri) return false
         if (id === "media" || id === "visualizer") return root.hasPlayer
         if (id === "tray") return root.trayCount > 0
         if (id === "battery") return Battery.available
@@ -318,7 +319,7 @@ QtObject {
         "awake", "nightLight", "capture", "power"]
     readonly property var icons: Config.options?.iris?.pieces?.icons ?? []
     function defaultGlyph(kind: string): string {
-        if (kind === "controls") return Network.wifiEnabled ? "wifi" : "tune"
+        if (kind === "controls") return "tune"
         if (kind === "tools") return "timer"
         if (kind === "focus") return "bedtime"
         if (kind === "notifications") return "notifications"
@@ -416,7 +417,9 @@ QtObject {
         if (entry?.icon) return IconThemeService.smartIconName(entry.icon, id)
         const icons = root.guessedIcons
         if (icons.has(id)) return icons.get(id)
-        const icon = IconThemeService.smartIconName(AppSearch.guessIcon(id), id)
+        // smartIconName guesses again on empty input. A miss already exhausted this catalog.
+        const guess = AppSearch.guessIcon(id)
+        const icon = guess ? IconThemeService.smartIconName(guess, id) : "application-x-executable"
         // Generated window IDs can change indefinitely. Keep only the most recent 64 insertions.
         if (icons.size >= 64) icons.delete(icons.keys().next().value)
         icons.set(id, icon)

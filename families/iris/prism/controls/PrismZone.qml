@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell.Widgets
 import qs.services
+import qs.modules.iris.components
 import qs.modules.iris.pieces
 import qs.modules.iris.prism.core
 import qs.modules.iris.prism.fx
@@ -44,10 +45,12 @@ Item {
             thickness: 0.55
             strength: 0.7
         }
-        Image {
+        IrisImage {
+            id: wallpaper
             anchors.fill: parent
             source: Wallpapers.stillUrlFor(String(Wallpapers.effectiveWallpaperPath ?? ""))
-            sourceSize.width: Math.round(screen.width * 1.5)
+            decodeWidth: Math.round(screen.width * 1.5)
+            decodeHeight: Math.round(screen.height * 1.5)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
         }
@@ -58,7 +61,9 @@ Item {
         }
     }
     MouseArea {
+        id: placementArea
         anchors.fill: parent
+        hoverEnabled: root.big
         cursorShape: Qt.CrossCursor
         onClicked: mouse => root.placedFree(Math.max(0, Math.min(1, mouse.x / width)), Math.max(0, Math.min(1, mouse.y / height)))
     }

@@ -5,79 +5,85 @@ import qs.modules.iris.prism.core
 import qs.modules.iris.prism.fx
 import qs.modules.iris.prism.controls
 
-// A page's head (B · Carpeta's page card): the page's art across the top in the desktop's colours, turned per page so
-// neighbours never lead with one colour; on its calm floor the page's name, large, and at the right the machine's own
-// fact when the page has one (the charge, what the screen can). Under the art what the page is for, and only what acts
-// on the whole page (Restore defaults while something differs from iNiR's, the page's own key). A long name in a long
-// language shrinks to the art's width; it is never cut. A search has no art: its words alone.
+// The drawing belongs to the heading. It shares the column's scroll and fades before the
+// first control. A long title or a narrow column leaves a smaller mark on the right.
 Item {
     id: root
     property string title: ""
     property string line: ""
     // Where the page lives: its caption in the sidebar.
     property string eyebrow: ""
-    property string tint: "grey"
+    property string glyph: ""
     property int turn: 0
+    property color tone: PrismTheme.accent
     // The machine's own fact: { say, label }, or null.
     property var fact: null
     // Home: the person stands before their name.
     property bool person: false
     // A search: words alone, no art.
     property bool plain: false
+    // The page opens on a picture of its own thing: the name stands close over it and no light is drawn behind.
+    property bool pictured: false
+    readonly property bool lit: !root.plain && !root.pictured
     // [{ id, glyph, text }]: the page's own keys, white.
     property var actions: []
     property bool restorable: false
+    // Keep the restore action legible on the page ground.
+    readonly property string wayBack: PrismTheme.light || root.pictured ? "accent" : "dark"
     signal action(string id)
     signal restore()
     signal pictureAsked()
 
-    readonly property real pad: PrismTheme.dp(24)
-    // Tall enough for the name to stand on the art's floor, no taller: the page's first setting stays in the first half.
-    readonly property real artHeight: root.plain ? 0 : Math.max(PrismTheme.dp(168), words.implicitHeight + PrismTheme.dp(72))
+    // Tall enough for the light to be read, no taller: the page's first setting stays in the first half.
+    readonly property real artHeight: root.plain ? 0
+        : root.pictured ? words.implicitHeight + PrismTheme.dp(36) : Math.max(PrismTheme.dp(184), words.implicitHeight + PrismTheme.dp(64))
     readonly property bool told: root.fact !== null && String(root.fact?.say ?? "").length > 0
-    // The page's keys stand at the right while they leave the name room; more of them go under what the page is for.
-    readonly property bool keysUnder: keysProbe.implicitWidth > root.width * 0.4
+    // The page's keys stand under what the page is for, on the calm left: at the right they sat on the light's body
+    // (Restore defaults over the art of every page), and the light moves out to the right when nothing stands there.
+    readonly property bool keysUnder: root.restorable || root.actions.length > 0
     implicitHeight: root.plain ? plainWords.implicitHeight : root.artHeight
 
-    PrismFlow {
+    Loader {
         id: art
-        visible: !root.plain
-        width: root.width
-        height: root.artHeight
-        radius: PrismTheme.cardRadius
-        tint: root.tint
-        turn: root.turn
-        seed: 0.11 + root.turn * 0.37
-        // The light gathers high at the right and dies before the words at the foot; where it gathers and how wide it
-        // runs walk a little from page to page (golden steps), so each page opens on its own composition.
-        readonly property real walk: (root.turn * 0.618034) % 1
-        centre: Qt.point(0.64 + 0.24 * art.walk, 0.08 + 0.3 * ((root.turn * 0.381966 + 0.4) % 1))
-        thickness: 0.4 + 0.2 * ((root.turn * 0.7548) % 1)
-        fade: 0.5
-        // The left third stays calm: where the page lives and its name read on the plain ground.
-        side: 0.38
-        strength: PrismTheme.light ? 0.8 : 1
+        active: root.lit
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        // Leave the text and the optional right-aligned fact outside the pointer effect.
+        readonly property bool compact: root.width < PrismTheme.dp(760) || name.implicitWidth > root.width * 0.46
+        width: Math.max(0, Math.round(root.width * (compact ? 0.39 : 0.56)) - side.width)
+        anchors.rightMargin: side.width
+        height: root.height - (art.compact ? PrismTheme.dp(32) : 0)
+        sourceComponent: PrismLight {
+            glyph: root.person || root.glyph.length === 0 ? "circle" : root.glyph
+            bare: true
+            tint: root.person ? PrismTheme.accent : root.tone
+            seed: 0.13 + (root.turn * 0.618034) % 1
+            reach: art.compact ? 0.94 : root.person ? 1.48 : 1.02
+            centre: Qt.point(art.compact ? 0.52 : 0.44, root.person ? 0.78 : 0.47)
+            turn: root.person ? 2.2 : [-0.12, 0.08, -0.05, 0.13][root.turn % 4]
+            way: root.person ? -42 : [-28, -12, -36, 8][root.turn % 4]
+            calmLeft: 0.32
+            calmFoot: root.person ? 0.38 : 0.25
+        }
     }
     PrismText {
-        visible: !root.plain && root.eyebrow.length > 0
-        x: root.pad
-        y: PrismTheme.dp(20)
-        width: root.width * 0.38 - root.pad
+        visible: !root.plain && root.eyebrow.length > 0 && root.eyebrow !== root.title
+        width: words.width
+        anchors.bottom: words.top
+        anchors.bottomMargin: PrismTheme.dp(6)
         text: root.eyebrow
         elide: Text.ElideRight
-        color: PrismTheme.ink
-        font.pixelSize: PrismTheme.small
+        color: PrismTheme.ink2
+        font.pixelSize: PrismTheme.body
         font.weight: Font.DemiBold
-        font.letterSpacing: PrismTheme.small * 0.04
     }
     // On the art's calm floor: the name, large, and what the page is for under it.
     Column {
         id: words
         visible: !root.plain
-        x: root.pad
-        anchors.bottom: art.bottom
-        anchors.bottomMargin: PrismTheme.dp(20)
-        width: root.width - 2 * root.pad - (side.width > 0 ? side.width + PrismTheme.dp(24) : 0)
+        anchors.bottom: root.bottom
+        anchors.bottomMargin: PrismTheme.dp(8)
+        width: Math.min(root.width * (!root.lit ? 1 : art.compact ? 0.67 : 0.54), root.width - (side.width > 0 ? side.width + PrismTheme.dp(24) : 0))
         spacing: PrismTheme.dp(4)
         Row {
             width: parent.width
@@ -112,16 +118,16 @@ Item {
                 }
             }
             PrismText {
+                id: name
                 width: parent.width - (avatar.visible ? avatar.width + parent.spacing : 0)
-                height: Math.round(PrismTheme.display * 1.2)
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.title
-                font.pixelSize: PrismTheme.display
+                font.pixelSize: PrismTheme.poster
                 font.weight: Font.Bold
-                font.letterSpacing: -PrismTheme.display * 0.02
-                // A long word in a long language takes a smaller size, never an ellipsis.
-                fontSizeMode: Text.HorizontalFit
-                minimumPixelSize: Math.round(PrismTheme.display * 0.55)
+                font.letterSpacing: -PrismTheme.poster * 0.028
+                // A narrow window or a long translation gets another line, preserving the page's type hierarchy.
+                wrapMode: Text.Wrap
+                maximumLineCount: undefined
                 elide: Text.ElideNone
             }
         }
@@ -135,21 +141,20 @@ Item {
         Loader {
             active: root.keysUnder
             visible: active
+            width: parent.width
             sourceComponent: keysRow
         }
     }
-    // At the right of the floor: the machine's own fact, then what acts on the whole page.
+    // The machine's own fact at the right.
     Column {
         id: side
-        visible: !root.plain && (root.told || !root.keysUnder && keysProbe.implicitWidth > 0)
-        anchors.right: art.right
-        anchors.rightMargin: root.pad
-        anchors.bottom: art.bottom
-        anchors.bottomMargin: PrismTheme.dp(20)
+        visible: !root.plain && root.told
+        anchors.right: root.right
+        anchors.bottom: root.bottom
+        anchors.bottomMargin: PrismTheme.dp(8)
         // The fact's words measured apart from the lines that show them: those take this column's width, so their own
         // implicit width looped back into it.
-        width: visible ? Math.min(root.width * 0.4, Math.max(root.keysUnder ? 0 : keysProbe.implicitWidth,
-            root.told ? Math.ceil(Math.max(factSayMetrics.advanceWidth, factLabelMetrics.advanceWidth)) + 1 : 0)) : 0
+        width: visible ? Math.min(root.width * 0.4, Math.ceil(Math.max(factSayMetrics.advanceWidth, factLabelMetrics.advanceWidth)) + 1) : 0
         TextMetrics { id: factLabelMetrics; font: factLabel.font; text: factLabel.text }
         TextMetrics { id: factSayMetrics; font: factSay.font; text: factSay.text }
         spacing: PrismTheme.dp(12)
@@ -175,34 +180,14 @@ Item {
                 font.weight: Font.Bold
             }
         }
-        Loader {
-            id: sideKeys
-            active: !root.keysUnder
-            anchors.right: parent.right
-            sourceComponent: keysRow
-        }
-    }
-    // The keys, measured off screen so where they stand never loops on their own width. Unseen by opacity, not by
-    // `visible`: a hidden Row is never laid out again, so a page that came to have a way back kept a width of nothing.
-    Row {
-        id: keysProbe
-        opacity: 0
-        enabled: false
-        Accessible.ignored: true
-        spacing: PrismTheme.dp(8)
-        PrismPill { visible: root.restorable; tone: "accent"; glyph: "restart_alt"; text: Translation.tr("Restore defaults") }
-        Repeater {
-            model: root.actions
-            delegate: PrismPill { required property var modelData; tone: "art"; glyph: String(modelData.glyph ?? ""); text: Translation.tr(String(modelData.text ?? "")) }
-        }
     }
     Component {
         id: keysRow
-        Row {
+        Flow {
             spacing: PrismTheme.dp(8)
             PrismPill {
                 visible: root.restorable
-                tone: "accent"
+                tone: root.wayBack
                 glyph: "restart_alt"
                 text: Translation.tr("Restore defaults")
                 onClicked: root.restore()

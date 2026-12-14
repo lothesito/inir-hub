@@ -15,6 +15,7 @@ Rectangle {
     property string icon: ""
     property string headerActionIcon: ""
     property string headerActionTooltip: ""
+    property bool setupNeeded: false
     signal headerAction()
     default property alias content: inner.data
 
@@ -146,7 +147,7 @@ Rectangle {
                 visible: root.showTitle && root.icon.length > 0 && root.zzzEverywhere
                 symbol: root.icon
                 accentColor: root.colAccent
-                inkColor: Appearance.zzz.onAccent
+                inkColor: Appearance.zzz.inkOnAccent
                 badgeSize: 26
             }
             StyledText {
