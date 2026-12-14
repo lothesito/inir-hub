@@ -74,6 +74,7 @@ python3 test_icons.py
 python3 test_vitals.py
 python3 test_workspaces.py
 python3 test_dock.py
+python3 test_joins.py
 python3 test_overlay.py
 python3 test_update.py
 ```
@@ -186,3 +187,11 @@ Las alertas vuelven a pulsar al mostrarlo. El dock conserva las animaciones mien
 
 `python3 test_dock.py` prueba la cuadrícula de indicadores en Quickshell sin pantalla.
 Simula dos ventanas del mismo programa y comprueba el foco, las alertas, la minimización y la orientación vertical.
+
+### Bordes de la isla y los avisos
+
+En iRiS 2.33.177, `130-joins.patch` filtra una vez las formas que pueden unirse al marco cada vez que cambia la geometría.
+El cálculo descarta una pareja si la separación horizontal o vertical ya supera o iguala el límite.
+Mantiene el orden de las formas y la primera coincidencia en caso de empate.
+
+`python3 test_joins.py` comprueba el cálculo en Quickshell con avisos, uniones múltiples, distancias límite y formas superpuestas.
