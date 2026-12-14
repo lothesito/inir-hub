@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import qs.services
 import qs.modules.common.widgets
 import qs.modules.iris.style
@@ -64,7 +65,9 @@ Item {
             height: flick.height
             spacing: Math.round(8 * strip.d)
             Repeater {
-                model: strip.cards
+                // Niri replaces workspace objects on focus, even while the clock page is hidden.
+                // Keep the card and its icons alive, but refresh the active window and label.
+                model: ScriptModel { values: strip.cards; objectProp: "id" }
                 Rectangle {
                     id: card
                     required property var modelData
@@ -125,7 +128,7 @@ Item {
                             columns: 2
                             spacing: Math.round(2 * strip.d)
                             Repeater {
-                                model: card.apps.length > 1 ? card.apps : []
+                                model: ScriptModel { values: card.apps.length > 1 ? card.apps : [] }
                                 SmartAppIcon {
                                     required property var modelData
                                     icon: IrisPieces.appIcon(modelData)

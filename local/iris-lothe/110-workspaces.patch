@@ -1,0 +1,26 @@
+diff --git a/families/iris/bar/island/IslandWorkspaces.qml b/families/iris/bar/island/IslandWorkspaces.qml
+index 09a53bc..eadc5db 100644
+--- a/families/iris/bar/island/IslandWorkspaces.qml
++++ b/families/iris/bar/island/IslandWorkspaces.qml
+@@ -3,4 +3,5 @@ pragma ComponentBehavior: Bound
+ import QtQuick
+ import QtQuick.Layouts
++import Quickshell
+ import qs.services
+ import qs.modules.common.widgets
+@@ -65,5 +66,7 @@ Item {
+             spacing: Math.round(8 * strip.d)
+             Repeater {
+-                model: strip.cards
++                // Niri replaces workspace objects on focus, even while the clock page is hidden.
++                // Keep the card and its icons alive, but refresh the active window and label.
++                model: ScriptModel { values: strip.cards; objectProp: "id" }
+                 Rectangle {
+                     id: card
+@@ -126,5 +129,5 @@ Item {
+                             spacing: Math.round(2 * strip.d)
+                             Repeater {
+-                                model: card.apps.length > 1 ? card.apps : []
++                                model: ScriptModel { values: card.apps.length > 1 ? card.apps : [] }
+                                 SmartAppIcon {
+                                     required property var modelData

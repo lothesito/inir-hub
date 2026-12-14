@@ -72,6 +72,7 @@ python3 test_controls.py
 python3 test_open.py
 python3 test_icons.py
 python3 test_vitals.py
+python3 test_workspaces.py
 python3 test_overlay.py
 python3 test_update.py
 ```
@@ -167,3 +168,12 @@ El ajuste solo afecta al indicador de CPU de dos filas.
 
 `python3 test_vitals.py` prueba los cambios pequeños y grandes, una lectura nueva durante la animación y el valor final.
 También comprueba el indicador oculto y el modo sin animaciones.
+
+### Cambio de ventana con el reloj cerrado
+
+En iRiS 2.33.177, `110-workspaces.patch` conserva cada tarjeta por el identificador del espacio de trabajo.
+Conserva también los iconos de las aplicaciones que siguen en la cuadrícula. La tarjeta actualiza la ventana activa y su nombre.
+La precarga del reloj y los tiempos de animación se mantienen.
+
+`python3 test_workspaces.py` usa Quickshell sin pantalla. Comprueba la identidad de las tarjetas y los iconos al cambiar de ventana.
+También prueba el orden, el traslado y el cierre de ventanas, así como los espacios vacíos. La prueba simula los datos de Niri y Jay.
