@@ -6,7 +6,7 @@ name: Merge
 #   - A colour theme or an iRiS theme: data, nothing in it runs. Merges on Check and ownership alone.
 #   - An update by an established author with unchanged reach can merge on an exact, current Check.
 #   - Anything else from an established author or a new self-authored item (new code, more permissions, a web app's address): the
-#     reviewer reads it (Gemini, free tier, one request with no tools: .github/review.md and the hub's rules as its
+#     reviewer reads it (Gemini, free tier, one request with no tools: .github/review.md as its
 #     instructions, the item as data). Its findings are advisory; new executable items or expanded reach require
 #     explicit maintainer acceptance into prerelease and a tested immutable package before stable promotion.
 #   - The families, the tools, schema/, templates/, .github/, several items at once: a maintainer merges it.
@@ -172,7 +172,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github
-            .claude/rules
       - name: Review
         id: read
         env:
@@ -203,16 +202,10 @@ jobs:
           gh pr diff "$PR" --repo "$REPO" > diff.txt
           current_pr || { echo "state=failed" >> "$GITHUB_OUTPUT"; exit 0; }
           if [ "$(wc -c < diff.txt)" -gt 400000 ]; then echo "state=toobig" >> "$GITHUB_OUTPUT"; echo "diff over 400 KB"; exit 0; fi
-          kind=${ITEM%%/*} id=${ITEM#*/}
-          case "$kind" in iris-themes) kind=themes ;; esac # no hub-iris-themes.md: an iRiS theme reads hub-themes.md
-          # instructions: review.md and the hub's rules for this kind, from main
+          id=${ITEM#*/}
+          # Trusted review policy and maintainer requests only.
           {
             cat hub/.github/review.md
-            for f in AGENTS.md CONTRIBUTING.md .claude/rules/hub-items.md .claude/rules/hub-qml.md \
-                     ".claude/rules/hub-$kind.md" .claude/rules/hub-scripts.md; do
-              [ -f "hub/$f" ] || continue
-              printf '\n\n===== %s (the hub rules) =====\n' "$f"; cat "hub/$f"
-            done
             # A maintainer's earlier requests on this pull request are instructions too (trusted by who wrote them):
             # without them the reviewer could merge a push that met the rules it reads but not what was asked (11-13).
             asks=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[]
@@ -268,9 +261,7 @@ jobs:
                   -H "x-goog-api-key: $key" -H 'Content-Type: application/json' -H 'Api-Revision: 2026-05-20' \
                   --data-binary @request.try || true)
                 echo "round $round, $model: HTTP $code"
-                result=$(jq -c '[.steps[]? | select(.type == "model_output") | .content[]? | select(.type == "text") | .text]
-                  | last | fromjson | select(.verdict == "ready" or .verdict == "needs-changes" or .verdict == "reject")' \
-                  out.json 2>/dev/null || true)
+                result=$(python3 -B hub/.github/review_result.py < out.json || true)
                 [ -z "$result" ] || break 2
               done
             done

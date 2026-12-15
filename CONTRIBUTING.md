@@ -5,10 +5,6 @@ assistant this file and what you want to make. It works in a loop: write, run `i
 stop only when it prints `nothing to fix`. CI runs the same check on your pull request, with the same messages, so
 an item that passes on your machine passes there, and one that doesn't comes back to you to fix.
 
-Working in this repository, an assistant finds its instructions by itself: `AGENTS.md` (any agent), `CLAUDE.md`, the
-`hub-item` skill and the rules in `.claude/rules/` (Claude Code). They hold what this page holds, plus how to write
-QML, helpers and each kind so they never break the shell.
-
 ## What to make
 
 Pick by how a person reaches it. People don't type commands or edit keybinds: everything they use is found and
@@ -65,7 +61,7 @@ Community items remain the responsibility of their listed authors. Keep support 
 
 The Hub owns the source, public bug reports, suggestions and version history. Each item page links to its author profiles and issue list. Reports and suggestions carry the folder/id and installed version; the workflow labels functional issues and notifies registered authors. Official-family reports stay with their maintainers; moderation does not notify community authors automatically.
 
-Start follow-up work from the current upstream revision using the `hub-item` skill, not a stale fork branch. Preserve identity, author list, existing option keys and user choices. Reproduce the reported version, test a clean profile and an upgrade from a populated old profile, and check the disable/rollback path. Keep each PR scoped to the item and `docs/<id>/`; include an issue reference, user-visible outcome, versions tested and limitations. Never infer runtime success from a static check alone.
+Start follow-up work from the current upstream revision. Preserve identity, author list, existing option keys and user choices. Reproduce the reported version, test a clean profile and an upgrade from a populated old profile, and check the disable/rollback path. Keep each PR scoped to the item and `docs/<id>/`; include an issue reference, user-visible outcome, versions tested and limitations. Never infer runtime success from a static check alone.
 
 
 0. Every step runs the `inir` command, version 0.2.2 or newer (`inir cli version`). The one an iNiR install carries

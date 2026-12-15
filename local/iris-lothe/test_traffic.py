@@ -36,7 +36,7 @@ Item {
     function _readConfigKey(key) { return "bytes" }
     function receive(i, link) {
         now += 1000
-        routes.input = "Iface Destination\\n" + link + " 00000000 0 1 0 0 2"
+        routes.input = "Iface Destination\\n" + link + " 00000000 00000000 0001 0 0 2 00000000 0 0 0"
         routes.load()
         counters.input = link + ": " + (501*i*i) + " 0 0 0 0 0 0 0 " + (37*i*i + 170*i)
         counters.load()
