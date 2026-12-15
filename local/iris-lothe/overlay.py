@@ -35,6 +35,7 @@ ADDITIONS = ('components/IrisAgentMonitor.qml', 'components/IrisAgentSpark.qml',
 # Each optional desktop widget can be updated separately from the family.
 LANES = 'workspaces/WorkspaceLanes.qml'
 TRAFFIC = 'net-traffic/Traffic.qml'
+NETWORK_JS = 'net-traffic/traffic.js'
 WIDGET_PATCHES = {LANES: '140-lanes.patch', TRAFFIC: '230-traffic.patch'}
 RECORD = STATE / 'current.json'
 
@@ -59,11 +60,11 @@ def snapshot(path, names=FILES):
     return {name: (path / name).read_bytes() for name in names}
 
 
-def installed():
+def installed(bundle=None):
     if LINK.resolve() != PLUGIN:
         raise RuntimeError('iRiS usa otra instalación. Se conserva intacta.')
     paths = {name: PLUGIN / name for name in ADDITIONS + FILES}
-    for name in WIDGET_PATCHES:
+    for name in (*WIDGET_PATCHES, NETWORK_JS) if bundle else WIDGET_PATCHES:
         path = HOME / '.config/inir/widgets' / name
         if path.is_file():
             paths[name] = path
@@ -117,7 +118,7 @@ def patch(stage):
         subprocess.run([*cmd, BASE / file], cwd=stage, check=True)
 
 
-def install(paths, before, after, restore=False, previous=None):
+def install(paths, before, after, restore=False, previous=None, bundle=None):
     stamp = date.today().strftime('%Y-%m')
     backup = HOME / 'work/_backups' / stamp / 'iris-lothe' / datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     backup.mkdir(parents=True, mode=0o700)
@@ -126,7 +127,7 @@ def install(paths, before, after, restore=False, previous=None):
         (backup / name).write_bytes((previous or before)[name])
     if RECORD.is_file():
         shutil.copy2(RECORD, backup / RECORD.name)
-    if installed() != paths or read_files(paths) != before:
+    if installed(bundle) != paths or read_files(paths) != before:
         raise RuntimeError('La instalación cambió durante la comprobación. Se aplaza el ajuste.')
     done = []
     try:
@@ -134,7 +135,7 @@ def install(paths, before, after, restore=False, previous=None):
             if before[name] != after[name]:
                 write_file(name, paths[name], after[name])
                 done.append(name)
-        if installed() != paths or read_files(paths) != after:
+        if installed(bundle) != paths or read_files(paths) != after:
             raise RuntimeError('No se pudo verificar la copia instalada.')
         if restore:
             RECORD.unlink(missing_ok=True)
@@ -157,48 +158,68 @@ def run(mode):
         if mode == 'apply' and (STATE / 'disabled').exists():
             print('Ajustes locales en pausa.')
             return
+        store = STATE / 'forks.json'
+        bundle = json.loads(store.read_bytes()) if store.exists() else None
+        if (STATE / 'forks-enabled').exists() and not bundle:
+            raise RuntimeError('No verified forks yet')
         if mode == 'restore-sensors':
-            return sensors.sync('restore', atomic)
-        paths = installed()
+            return sensors.sync('restore', atomic, bundle)
+        paths = installed(bundle)
         before = read_files(paths)
         saved = json.loads(RECORD.read_text()) if RECORD.is_file() else {}
         old = saved.get('files', {})
         hashes = {k: digest(v) for k, v in before.items()}
+        if mode == 'guard':
+            if bundle:
+                for name, value in hashes.items():
+                    if value not in (old.get(name), bundle['hub'][name][0]):
+                        raise RuntimeError('Unrecognized local file: ' + name)
+                sensors.sync('check', atomic, bundle)
+            return
         if mode == 'status':
-            return sensors.sync(mode, atomic) if old == hashes else 3
+            if bundle and any(h != bundle['hub'][n][1] for n, h in hashes.items()):
+                return 3
+            return sensors.sync(mode, atomic, bundle) if old == hashes else 3
         if mode == 'restore':
             if not saved:
-                return sensors.sync(mode, atomic)
+                return sensors.sync(mode, atomic, bundle)
             if hashes != old:
                 raise RuntimeError('El Hub o el usuario ya cambió los archivos. No se sobrescriben.')
             sources = snapshot(Path(saved['backup']), paths)
-            sensors.sync(mode, atomic)
-            install(paths, before, sources, restore=True)
+            sensors.sync(mode, atomic, bundle)
+            install(paths, before, sources, restore=True, bundle=bundle)
             return
         with tempfile.TemporaryDirectory(dir=STATE) as tmp:
             stage = Path(tmp)
             # The Hub can replace the family or any widget independently.
             # Reuse the originals of every package that still matches its record.
             previous = before.copy()
-            groups = [old.keys() - WIDGET_PATCHES.keys() - set(ADDITIONS)]
+            widgets = set(WIDGET_PATCHES) | {NETWORK_JS}
+            groups = [old.keys() - widgets - set(ADDITIONS)]
             # A Hub reinstall can replace just the original files, leaving these behind.
             for name in ADDITIONS:
                 if before[name] and hashes[name] != old.get(name):
                     raise RuntimeError(f"Local file conflict: {name}")
                 previous[name] = b""
-            groups.extend({name} for name in old.keys() & WIDGET_PATCHES.keys())
+            groups.extend({name} for name in old.keys() & widgets)
             for group in groups:
                 if group and group <= hashes.keys() and all(hashes[k] == old[k] for k in group):
                     previous.update(snapshot(Path(saved['backup']), group))
             for name, data in previous.items():
                 (stage / name).parent.mkdir(exist_ok=True)
-                if name not in ADDITIONS:
+                if bundle:
+                    source, target = bundle['hub'][name]
+                    if digest(data) != source:
+                        raise RuntimeError('Unexpected original: ' + name)
+                    (stage / name).write_bytes(sensors.read_blob(STATE / 'blobs', target))
+                elif name not in ADDITIONS:
                     (stage / name).write_bytes(data)
-            patch(stage)
+            if not bundle:
+                patch(stage)
             after = snapshot(stage, paths)
             if before == after and old == hashes:
                 print('iRiS ya contiene los ajustes.')
-                return sensors.sync(mode, atomic)
+                return sensors.sync(mode, atomic, bundle)
             subprocess.run([sys.executable, BASE / 'test_gallery.py', stage / 'edit'], check=True, timeout=10,
                            env={**os.environ, 'TMPDIR':tmp})
             tests = ('test_idle.py', 'test_glass.py', 'test_blur.py', 'test_controls.py', 'test_open.py', 'test_icons.py')
@@ -211,15 +232,17 @@ def run(mode):
                 subprocess.run([sys.executable, BASE / 'test_icons.py', stage / LANES], check=True, timeout=10,
                                env={**os.environ, 'TMPDIR':tmp})
             if mode == 'check':
-                sensors.sync(mode, atomic)
+                sensors.sync(mode, atomic, bundle)
                 print('Cambios compatibles sin instalar.')
                 return
-            install(paths, before, after, previous=previous)
-            sensors.sync(mode, atomic)
+            if bundle:
+                sensors.sync('check', atomic, bundle)
+            install(paths, before, after, previous=previous, bundle=bundle)
+            sensors.sync(mode, atomic, bundle)
             print('Ajustes de iRiS instalados.')
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2 or sys.argv[1] not in ('check', 'apply', 'restore', 'status', 'restore-sensors'):
-        sys.exit('overlay.py {check|apply|restore|status|restore-sensors}')
+    if len(sys.argv) != 2 or sys.argv[1] not in ('check', 'apply', 'restore', 'status', 'guard', 'restore-sensors'):
+        sys.exit('overlay.py {check|apply|restore|status|guard|restore-sensors}')
     sys.exit(run(sys.argv[1]))

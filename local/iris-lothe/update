@@ -36,6 +36,13 @@ hub_status() {
 installed() { jq -er '.commit | select(test("^[0-9a-f]{7,40}$"))' "$runtime/version.json"; }
 target=$(git rev-parse origin/main)
 current=$(installed)
+if [[ -f "$state/forks-enabled" ]]; then
+    if ! python3 -B "$dir/fork_sync.py" "$target" || ! python3 -B "$dir/overlay.py" guard; then
+        timeout 5 notify-send -a iRiS 'Actualización aplazada' \
+            'Revisa el registro con journalctl --user -u iris-lothe-update.service' || true
+        exit 1
+    fi
+fi
 pending=$(hub_status)
 qs() { timeout 6 "$HOME/.local/share/inir/runtime/current/bin/qs" -p "$runtime" ipc "$@"; }
 if [[ "$target" == "$current"* && -z "$pending" ]] && python3 "$dir/overlay.py" status; then

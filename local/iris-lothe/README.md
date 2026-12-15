@@ -6,18 +6,18 @@ El parche de geometría viene del [cambio oficial de snowarch](https://github.co
 
 ## Cómo se actualiza
 
-El temporizador de usuario consulta la rama estable de iNiR y el catálogo oficial del Hub cada seis horas.
-Tiene hasta diez minutos de margen. Si la sesión está bloqueada o iNiR no responde, aplaza la instalación.
-Los módulos que requieren revisión de permisos o que carecen de una fuente disponible quedan pendientes en el Hub.
-El temporizador nunca aprueba permisos. Si otra actualización sigue pendiente, comprueba los ajustes de iRiS antes de informar del error.
-El instalador oficial puede reiniciar iNiR al cambiar la versión. El temporizador omite la instalación de dependencias del sistema.
+Cada seis horas, con hasta diez minutos de margen, el temporizador consulta ambas ramas oficiales y el catálogo.
+En el perfil con `~/.local/state/iris-lothe/forks-enabled`, integra cada `main` de Snowarch en la rama `iris-lothe` de su fork.
+Usa copias independientes en `~/.local/state/iris-lothe/repos`. Las carpetas de desarrollo quedan fuera.
+Antes de subir cambios a las dos ramas personales, prueba la pareja en un entorno aislado con Bubblewrap.
+Un conflicto o una prueba fallida detiene el ciclo. Cada repositorio recibe su propio envío.
+Si solo se completa el primero, el instalador espera a que ambos coincidan con la pareja probada.
 
-La copia limpia de iNiR vive en `~/.local/share/iris-lothe/official`. La primera actualización completa puede registrar esa ruta en `version.json`.
-Los cambios de otros repositorios locales quedan fuera. El temporizador nunca publica en GitHub.
-
-Antes de iniciar iNiR, el ajuste de systemd prueba los parches sobre una copia temporal de los módulos instalados.
-Omite los parches ya incorporados. Si un parche entra en conflicto, deja intactos los archivos recibidos del Hub.
-Guarda las versiones anteriores en `~/work/_backups/AAAA-MM/iris-lothe/`. El registro de usuario muestra los errores.
+El instalador oficial conserva los permisos y las versiones del catálogo. Puede reiniciar iNiR cuando cambia el motor.
+El temporizador aplaza la instalación si la sesión está bloqueada o iNiR no responde.
+El perfil usa los archivos probados de los forks cuando coinciden los originales. Los demás perfiles siguen usando los parches.
+El registro de cambios está en `~/.local/state/iris-lothe/forks.json` y las copias en `~/work/_backups/AAAA-MM/iris-lothe/`.
+`python3 -B test_fork_sync.py` prueba las fusiones y los conflictos con repositorios locales desechables.
 
 ### Cambios en iRiS 2.33.177
 
