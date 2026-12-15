@@ -1,7 +1,7 @@
 {
     "name": "Network",
     "icon": "swap_vert",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "author": "snowarch",
     "description": "What comes in and goes out of your connection, second by second, and its last minute as a horizon: in above the line, out below it, on one scale. Names the link (Wi-Fi, Ethernet, VPN). Under iRiS it wears the iRiS, Prism or Material design.",
     "category": "system",

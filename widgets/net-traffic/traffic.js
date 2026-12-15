@@ -3,15 +3,23 @@
 // The one reading every face draws: the interface the default route uses (what carries the traffic now), its bytes in
 // and out from /proc/net/dev turned into rates each second, and a minute of them, newest last.
 
-// /proc/net/route: Iface Destination Gateway Flags RefCnt Use Metric ...; the default route with the lowest metric.
+// Select the lowest-metric usable IPv4 default. A zero destination alone also matches 0.0.0.0/1.
 function routeOf(text) {
-    let best = null
+    const up = 0x0001
+    const reject = 0x0200
+    let metric = Infinity
+    let iface = ""
     for (const line of String(text ?? "").split("\n").slice(1)) {
         const f = line.trim().split(/\s+/)
-        if (f.length < 7 || f[1] !== "00000000") continue
-        if (!best || Number(f[6]) < Number(best[6])) best = f
+        if (f.length < 11 || f[1] !== "00000000" || f[7] !== "00000000") continue
+        if (!/^[0-9a-fA-F]{1,8}$/.test(f[3]) || !/^[0-9]+$/.test(f[6])) continue
+        const flags = parseInt(f[3], 16)
+        const candidate = Number(f[6])
+        if (!(flags & up) || (flags & reject) || candidate >= metric) continue
+        metric = candidate
+        iface = f[0]
     }
-    return best ? best[0] : ""
+    return iface
 }
 
 // /proc/net/dev: "  wlan0: rx_bytes rx_packets ... (eight receive fields) tx_bytes ..."; null when it is not listed.
