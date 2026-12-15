@@ -79,3 +79,7 @@ IrisPlate 1.0 IrisPlate.qml
 IrisScrollFeel 1.0 IrisScrollFeel.qml
 IrisGroupTitle 1.0 IrisGroupTitle.qml
 IrisHairline 1.0 IrisHairline.qml
+singleton IrisAgentMonitor 1.0 IrisAgentMonitor.qml
+IrisAgentsGlyph 1.0 IrisAgentsGlyph.qml
+IrisAgentPanel 1.0 IrisAgentPanel.qml
+IrisAgentSpark 1.0 IrisAgentSpark.qml

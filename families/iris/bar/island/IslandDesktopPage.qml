@@ -883,6 +883,14 @@ ColumnLayout {
             radius: page.plateRadius
             color: page.grouped ? IrisStyle.fillQuiet : "transparent"
             readonly property bool polling: page.current && page.island.visualExpanded
+            // Snap to the latest values when showing the page, then animate live changes.
+            property bool animateReadings: false
+            function syncMotion(): void { vitals.animateReadings = vitals.visible }
+            Component.onCompleted: Qt.callLater(vitals.syncMotion)
+            onVisibleChanged: {
+                vitals.animateReadings = false
+                if (visible) Qt.callLater(vitals.syncMotion)
+            }
             property bool holdingSensors: false
             onPollingChanged: {
                 if (polling && !holdingSensors) { ResourceUsage.keepAlive(vitals); holdingSensors = true }
@@ -902,13 +910,16 @@ ColumnLayout {
                     RowLayout {
                         id: vital
                         required property string modelData
-                        readonly property var reading: vital.modelData === "cpu"
+                        // Keep the clock page warm, but disconnect hidden rings from the sensor stream.
+                        property var reading: ({ label: "", glyph: "", level: 0, value: "", unit: "", warn: 1 })
+                        readonly property var liveReading: !vitals.visible ? null : vital.modelData === "cpu"
                             ? { label: Translation.tr("CPU"), glyph: "memory", level: ResourceUsage.cpuUsage, value: Math.round(ResourceUsage.cpuUsage * 100), unit: "%", warn: 0.85 }
                             : vital.modelData === "memory"
                             ? { label: Translation.tr("Memory"), glyph: "memory_alt", level: ResourceUsage.memoryUsedPercentage, value: Math.round(ResourceUsage.memoryUsedPercentage * 100), unit: "%", warn: 0.85 }
                             : vital.modelData === "heat"
                             ? { label: Translation.tr("Heat"), glyph: "device_thermostat", level: ResourceUsage.tempPercentage, value: ResourceUsage.maxTemp, unit: "°", warn: ResourceUsage.tempWarningThreshold / 100 }
                             : { label: Translation.tr("Disk"), glyph: "hard_drive", level: ResourceUsage.diskUsedPercentage, value: Math.round(ResourceUsage.diskUsedPercentage * 100), unit: "%", warn: 0.9 }
+                        onLiveReadingChanged: if (liveReading) reading = liveReading
                         readonly property real level: Math.max(0, Math.min(1, Number(vital.reading.level) || 0))
                         readonly property color tint: vital.level >= vital.reading.warn ? IrisStyle.danger : IrisStyle.accent
                         Layout.fillWidth: true
@@ -924,7 +935,7 @@ ColumnLayout {
                                 stroke: Math.max(2, 2.2 * IrisStyle.density)
                                 tint: vital.tint
                                 progress: vital.level
-                                Behavior on progress { NumberAnimation { duration: IrisStyle.morphDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: IrisStyle.moveCurve } }
+                                Behavior on progress { enabled: vitals.animateReadings; NumberAnimation { duration: IrisStyle.morphDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: IrisStyle.moveCurve } }
                             }
                             Glyph {
                                 anchors.centerIn: parent

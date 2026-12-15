@@ -1,0 +1,309 @@
+diff --git a/families/iris/IrisConfigSchema.qml b/families/iris/IrisConfigSchema.qml
+index 09399b9..c445cfa 100644
+--- a/families/iris/IrisConfigSchema.qml
++++ b/families/iris/IrisConfigSchema.qml
+@@ -4,6 +4,18 @@ import Quickshell.Io
+ // iRiS's part of the shell config (`iris.*` in config.json): Config holds it in its `iris` slot once this plugin is
+ // installed (plugin.json `configKey`). Defaults also live in defaults/config.json and settings/IrisOptions.qml.
+ JsonObject {
++    property JsonObject vitals: JsonObject {
++        property bool device: true
++        property bool processor: true
++        property bool ram: true
++        property bool ssd: true
++        property bool ssdDetail: false
++        property bool fans: true
++        property bool wifi: false
++        property bool memoryUsage: true
++        property bool diskUsage: true
++        property bool graphicsUsage: true
++    }
+     property JsonObject sidebars: JsonObject {
+         property JsonObject left: JsonObject {
+             property bool enable: true
+diff --git a/families/iris/settings/IrisOptions.qml b/families/iris/settings/IrisOptions.qml
+index 737d1bc..f29f224 100644
+--- a/families/iris/settings/IrisOptions.qml
++++ b/families/iris/settings/IrisOptions.qml
+@@ -1830,6 +1830,11 @@ QtObject {
+     readonly property var languageChoices: [{ label: "System", value: "auto" }].concat(Translation.allAvailableLanguages.map(code => ({ label: Translation.languageDisplayName(code), value: code })))
+     // Shared iNiR keys an iRiS surface acts on, so they are set where iRiS shows them. Material and
+     // Waffle read the same keys; nothing here is copied.
++    function vitalOption(key: string, english: string, spanish: string, initial: bool, terms: string): var {
++        return { section: "sources", group: "Vitals", kind: "switch", path: "iris.vitals." + key,
++            label: Translation.languageCode.toLowerCase().startsWith("es") ? spanish : english,
++            fallback: initial, keywords: ["vitals", "signos", "sensores", key].concat(terms.split(" ")) }
++    }
+     readonly property var shared: [
+         // Ported from More Settings › Services (2026-10-11): what an iRiS surface really reads, said where it shows.
+         { section: "battery", group: "Warnings", label: "Charged notice", description: "Says when the battery reaches this level, so you can unplug.", path: "battery.full", kind: "choice", fallback: 101, choices: [{label:"Never",value:101},{label:"80%",value:80},{label:"90%",value:90},{label:"Full",value:100}], keywords: ["full", "charged", "unplug", "battery"] },
+@@ -1849,6 +1854,16 @@ QtObject {
+         { section: "sources", group: "New iNiR", label: "Update in a terminal", description: "Opens a terminal for the update, so you can watch it run.", path: "shellUpdates.openTerminalOnUpdate", visibleWhen: "shellUpdates.enabled", kind: "switch", fallback: true, keywords: ["update", "terminal"] },
+         { section: "sources", group: "System readings", label: "Read every", description: "How often CPU, memory and temperatures refresh.", path: "resources.updateInterval", kind: "range", fallback: 3000, min: 500, max: 10000, step: 250, unit: " ms", keywords: ["cpu", "memory", "ram", "vitals", "resources", "polling"] },
+         { section: "sources", group: "System readings", label: "Read the GPU", description: "Adds the graphics card to what Vitals shows.", path: "resources.monitorGpu", kind: "switch", fallback: true, keywords: ["gpu", "graphics", "vitals"] },
++        root.vitalOption("device", "Device model", "Modelo del equipo", true, "device laptop equipo modelo"),
++        root.vitalOption("processor", "CPU and GPU temperatures", "Temperaturas de CPU y GPU", true, "temperature processor graphics temperatura gpu cpu"),
++        root.vitalOption("ram", "RAM temperature by module", "Temperatura por módulo de RAM", true, "temperature memory memoria temperatura DDR5 DIMM"),
++        root.vitalOption("ssd", "NVMe drive temperatures", "Temperatura de cada SSD NVMe", true, "storage disk composite disco temperatura"),
++        root.vitalOption("ssdDetail", "Internal SSD sensors (S1 and S2)", "Sensores internos del SSD (S1 y S2)", false, "sensor nvme SSD interno"),
++        root.vitalOption("fans", "Fan speed (RPM)", "Velocidad de los ventiladores (RPM)", true, "fans cooler fan rpm ventilador MSI"),
++        root.vitalOption("wifi", "Wi-Fi temperature", "Temperatura del Wi-Fi", false, "wifi wireless temperature temperatura red"),
++        root.vitalOption("memoryUsage", "Memory usage", "Uso de memoria", true, "RAM uso memory"),
++        root.vitalOption("diskUsage", "Disk space", "Espacio en disco", true, "disk storage libre"),
++        root.vitalOption("graphicsUsage", "GPU usage or swap", "Uso de GPU o memoria de intercambio", true, "GPU uso swap graphics"),
+         { section: "general", group: "Language & time", label: "Clock", description: "The Island, the lock screen and every clock in iRiS.", path: "time.format", kind: "choice", fallback: "hh:mm", choices: [{label:"24-hour",value:"hh:mm"},{label:"12-hour",value:"h:mm ap"},{label:"12-hour AM/PM",value:"h:mm AP"}], keywords: ["time", "hour", "24", "12", "am", "pm", "hora"] },
+         { section: "general", group: "Language & time", label: "Exact seconds", description: "Clocks that show seconds tick on the second.", path: "time.secondPrecision", kind: "switch", tune: true, fallback: false },
+         { section: "general", group: "Language & time", label: "Language", description: "Every label in the shell.", path: "language.ui", kind: "choice", fallback: "auto",
+diff --git a/families/iris/stage/IrisCardContent.qml b/families/iris/stage/IrisCardContent.qml
+index 18eaf24..80ff123 100644
+--- a/families/iris/stage/IrisCardContent.qml
++++ b/families/iris/stage/IrisCardContent.qml
+@@ -3,6 +3,8 @@ pragma ComponentBehavior: Bound
+ import QtQuick
+ import QtQuick.Layouts
+ import QtQuick.Shapes
++import Qt.labs.folderlistmodel
++import Quickshell.Io
+ import Quickshell
+ import Quickshell.Services.SystemTray
+ import Quickshell.Bluetooth
+@@ -489,19 +491,201 @@ Item {
+             }
+         }
+     }
++    // Only the open Vitals card owns the sensor readers. hwmon indices can change at boot.
++    component DeviceReadings: GridLayout {
++        id: readings
++        readonly property var prefs: Config.options?.iris?.vitals
++        readonly property bool spanish: Translation.languageCode.toLowerCase().startsWith("es")
++        readonly property bool extra: (prefs?.ram ?? true) || (prefs?.ssd ?? true) || (prefs?.fans ?? true)
++            || (prefs?.wifi ?? false) || (prefs?.ssdDetail ?? false)
++        readonly property real gap: IrisStyle.spaceSmall
++        columns: width >= 280 * IrisStyle.density ? 2 : 1
++        rowSpacing: gap
++        columnSpacing: gap
++        property var chips: ({})
++
++        // Read the driver names once. Folder changes also invalidate any previous assignments.
++        FolderListModel {
++            id: devices
++            folder: readings.extra ? "file:///sys/class/hwmon" : ""
++            showFiles: false
++            showDotAndDotDot: false
++        }
++        Instantiator {
++            active: readings.extra
++            model: devices
++            delegate: FileView {
++                id: probe
++                required property string filePath
++                path: /^\/sys\/class\/hwmon\/hwmon\d+$/.test(filePath) ? filePath + "/name" : ""
++                preload: true
++                onLoaded: {
++                    const name = probe.text().trim()
++                    if (!["spd5118", "nvme", "msi_wmi_platform", "iwlwifi_1", "iwlwifi"].includes(name)) return
++                    readings.chips = Object.assign({}, readings.chips, { [probe.filePath]: name })
++                }
++                Component.onDestruction: {
++                    if (!readings || !readings.chips[probe.filePath]) return
++                    const next = Object.assign({}, readings.chips)
++                    delete next[probe.filePath]
++                    readings.chips = next
++                }
++            }
++        }
++        readonly property var sensors: {
++            const paths = Object.keys(chips).sort((a, b) => Number(a.split("hwmon").pop()) - Number(b.split("hwmon").pop()))
++            const list = []
++            function add(label, icon, base, file, limit) {
++                list.push({label, icon, path: base ? base + "/" + file + "_input" : "", limit: limit ? base + "/temp1_crit" : ""})
++            }
++            if (prefs?.processor ?? true) {
++                add("CPU", "developer_board", "", "", false)
++                if (ResourceUsage.gpuPollingAllowed && ResourceUsage.gpuDevicePath.length > 0)
++                    add("GPU", "memory", "", "", false)
++            }
++            if (prefs?.ram ?? true)
++                paths.filter(p => chips[p] === "spd5118").forEach((p, i) => add("RAM " + (i + 1), "memory_alt", p, "temp1", true))
++            const disks = paths.filter(p => chips[p] === "nvme")
++            if (prefs?.ssd ?? true)
++                disks.forEach((p, i) => add("SSD " + (i + 1), "hard_drive", p, "temp1", true))
++            if (prefs?.ssdDetail ?? false)
++                disks.forEach((p, i) => {
++                    for (let j = 1; j <= 2; ++j)
++                        add("SSD " + (i + 1) + " · S" + j, "hard_drive", p, "temp" + (j + 1), false)
++                })
++            if (prefs?.fans ?? true)
++                paths.filter(p => chips[p] === "msi_wmi_platform").forEach(p => {
++                    for (let j = 1; j <= 2; ++j)
++                        add((spanish ? "Vent. " : "Fan ") + j, "mode_fan", p, "fan" + j, false)
++                })
++            if (prefs?.wifi ?? false)
++                paths.filter(p => chips[p].startsWith("iwlwifi")).forEach(p => add("Wi-Fi", "wifi", p, "temp1", false))
++            // Keep the two modules, disks or fans paired when another driver is absent.
++            for (let i = 0; i < list.length; ) {
++                const pair = i + 1 < list.length && (list[i].icon === list[i + 1].icon
++                    || (list[i].label === "CPU" && list[i + 1].label === "GPU"))
++                list[i].wide = !pair
++                i += pair ? 2 : 1
++            }
++            return list
++        }
++        Timer {
++            interval: Math.max(1000, Config.options?.resources?.updateInterval ?? 3000)
++            repeat: true
++            running: readings.visible && readings.sensors.some(s => s.path.length > 0)
++            onTriggered: {
++                for (let i = 0; i < cells.count; ++i) cells.itemAt(i)?.refresh()
++            }
++        }
++        Repeater {
++            id: cells
++            model: readings.sensors
++            delegate: Rectangle {
++                id: cell
++                required property var modelData
++                readonly property bool fan: modelData.icon === "mode_fan"
++                readonly property real reading: modelData.path ? sensor.current
++                    : modelData.label === "CPU" ? ResourceUsage.cpuTemp : ResourceUsage.gpuTemp
++                readonly property bool valid: Number.isFinite(reading) && (fan ? reading >= 0 : reading > 0)
++                readonly property real threshold: modelData.path ? critical.current : ResourceUsage.tempWarningThreshold
++                readonly property bool hot: valid && threshold > 0 && reading >= threshold
++                readonly property string value: !valid ? "—" : fan ? Math.round(reading) + " rpm" : Math.round(reading) + " °C"
++                readonly property string warning: hot || (!modelData.path && threshold > 0)
++                    ? (readings.spanish ? "Umbral " : "Threshold ") + Math.round(threshold) + " °C" : ""
++                Layout.fillWidth: true
++                Layout.columnSpan: modelData.wide ? readings.columns : 1
++                Layout.preferredWidth: 1
++                Layout.minimumWidth: 0
++                implicitHeight: Math.round(42 * IrisStyle.density)
++                radius: IrisStyle.radiusRow
++                color: cell.hot ? IrisStyle.tintFillHover(IrisStyle.danger) : IrisStyle.tintFill(IrisStyle.accent)
++                Accessible.name: [modelData.label, value, warning].filter(Boolean).join(", ")
++                function refresh(): void { if (sensor.path) sensor.reload() }
++                FileView {
++                    id: sensor
++                    property real current: NaN
++                    path: cell.modelData.path
++                    preload: true
++                    printErrors: false
++                    onLoaded: {
++                        const raw = text().trim()
++                        const n = Number(raw)
++                        current = raw && Number.isFinite(n) && (cell.fan ? n >= 0 && n < 65535 : n > 0 && n < 200000)
++                            ? n / (cell.fan ? 1 : 1000) : NaN
++                    }
++                    onLoadFailed: current = NaN
++                }
++                FileView {
++                    id: critical
++                    property real current: NaN
++                    path: cell.modelData.limit
++                    preload: true
++                    printErrors: false
++                    onLoaded: current = Number(text().trim()) / 1000
++                    onLoadFailed: current = NaN
++                }
++                RowLayout {
++                    anchors.fill: parent
++                    anchors.leftMargin: readings.gap
++                    anchors.rightMargin: readings.gap
++                    spacing: 4 * IrisStyle.density
++                    MaterialSymbol {
++                        text: cell.hot ? "warning" : cell.modelData.icon
++                        color: cell.hot ? IrisStyle.danger : IrisStyle.accent
++                        iconSize: IrisStyle.typeLabel
++                    }
++                    ColumnLayout {
++                        Layout.fillWidth: true
++                        Layout.minimumWidth: 0
++                        spacing: 0
++                        IrisText {
++                            Layout.fillWidth: true
++                            text: cell.modelData.label
++                            font.pixelSize: IrisStyle.typeFootnote
++                            elide: Text.ElideRight
++                        }
++                        IrisText {
++                            Layout.fillWidth: true
++                            visible: text.length > 0
++                            text: cell.warning
++                            color: cell.hot ? IrisStyle.danger : IrisStyle.textSecondary
++                            font.pixelSize: IrisStyle.typeFootnote * 0.9
++                            elide: Text.ElideRight
++                        }
++                    }
++                    Tabular {
++                        text: cell.value
++                        color: cell.hot ? IrisStyle.danger : IrisStyle.text
++                        font.pixelSize: cell.fan ? IrisStyle.typeFootnote : IrisStyle.typeLabel
++                        font.weight: IrisStyle.figureWeight
++                    }
++                }
++            }
++        }
++    }
+     Component {
+         id: vitalsCard
+         ColumnLayout {
+             id: vitalsBody
+             spacing: 12 * root.d
+-            ResourceUsageMonitor { target: vitalsBody; active: root.contentActive }
++            readonly property var options: Config.options?.iris?.vitals
++            ResourceUsageMonitor { id: monitorVitals; target: vitalsBody; active: root.contentActive }
++            FileView {
++                id: product
++                property string modelName: ""
++                path: monitorVitals.monitoring && (vitalsBody.options?.device ?? true) ? "/sys/class/dmi/id/product_name" : ""
++                preload: true
++                printErrors: false
++                onLoaded: modelName = text().trim()
++                onLoadFailed: modelName = ""
++            }
+             CardHeader {
+                 glyph: "monitor_heart"
+                 tint: IrisStyle.accent
+                 title: Translation.tr("Vitals")
+-                detail: ResourceUsage.cpuFrequencyMhz > 0
++                detail: (product.path && product.modelName ? product.modelName + (ResourceUsage.cpuFrequencyMhz > 0 ? "\n" : "") : "") + (ResourceUsage.cpuFrequencyMhz > 0
+                     ? Translation.tr("%1 cores · %2 GHz").arg(ResourceUsage.cpuCoreUsage.length).arg((ResourceUsage.cpuFrequencyMhz / 1000).toFixed(1))
+-                    : Translation.tr("What this machine is doing")
++                    : product.path && product.modelName ? "" : Translation.tr("What this machine is doing"))
+             }
+             // The processor over the last minute (Stats' and iStat's way): the figure large, its average beside it in
+             // grey, one line in the accent over its own glow, the average dashed. Red only past its warning.
+@@ -586,22 +770,27 @@ Item {
+                     }
+                 }
+             }
++            Loader {
++                active: monitorVitals.monitoring
++                visible: active && implicitHeight > 0
++                Layout.fillWidth: true
++                sourceComponent: Component { DeviceReadings {} }
++            }
+             ColumnLayout {
+                 id: meters
+                 readonly property bool gpu: ResourceUsage.gpuPollingAllowed && ResourceUsage.gpuDevicePath.length > 0
+                 readonly property var vitals: [
+-                    { label: Translation.tr("Memory"), glyph: "memory_alt", level: ResourceUsage.memoryUsedPercentage, value: Math.round(ResourceUsage.memoryUsedPercentage * 100), unit: "%",
++                    (vitalsBody.options?.memoryUsage ?? true) && { label: Translation.tr("Memory"), glyph: "memory_alt", level: ResourceUsage.memoryUsedPercentage, value: Math.round(ResourceUsage.memoryUsedPercentage * 100), unit: "%",
+                         detail: ResourceUsage.kbToGbString(ResourceUsage.memoryUsed) + " / " + ResourceUsage.maxAvailableMemoryString, warn: 0.85 },
+-                    { label: Translation.tr("Heat"), glyph: "device_thermostat", level: ResourceUsage.tempPercentage, value: ResourceUsage.maxTemp, unit: "°C",
+-                        detail: Translation.tr("Warns at %1°").arg(ResourceUsage.tempWarningThreshold), warn: ResourceUsage.tempWarningThreshold / 100 },
+-                    { label: Translation.tr("Disk"), glyph: "hard_drive", level: ResourceUsage.diskUsedPercentage, value: Math.round(ResourceUsage.diskUsedPercentage * 100), unit: "%",
++                    (vitalsBody.options?.diskUsage ?? true) && { label: Translation.tr("Disk"), glyph: "hard_drive", level: ResourceUsage.diskUsedPercentage, value: Math.round(ResourceUsage.diskUsedPercentage * 100), unit: "%",
+                         detail: Translation.tr("%1 GB free").arg(Math.round((ResourceUsage.diskTotal - ResourceUsage.diskUsed) / 1e9)), warn: 0.9 },
+-                    meters.gpu
++                    !(vitalsBody.options?.graphicsUsage ?? true) ? null : meters.gpu
+                         ? { label: Translation.tr("Graphics"), glyph: "developer_board", level: ResourceUsage.gpuUsage, value: Math.round(ResourceUsage.gpuUsage * 100), unit: "%",
+-                            detail: ResourceUsage.gpuTemp > 0 ? ResourceUsage.gpuTemp + "°C" : "", warn: 0.9 }
++                            detail: "", warn: 0.9 }
+                         : { label: Translation.tr("Swap"), glyph: "swap_horiz", level: ResourceUsage.swapUsedPercentage, value: Math.round(ResourceUsage.swapUsedPercentage * 100), unit: "%",
+                             detail: ResourceUsage.kbToGbString(ResourceUsage.swapUsed) + " / " + ResourceUsage.maxAvailableSwapString, warn: 0.85 }
+-                ]
++                ].filter(Boolean)
++                visible: vitals.length > 0
+                 Layout.fillWidth: true
+                 spacing: 0
+                 Repeater {

@@ -114,7 +114,9 @@ with tempfile.TemporaryDirectory() as root:
     # Replace all files as the Hub does, leaving a stale record from the old layout.
     deploy(stock)
     run('apply')
-    names += ('edit/IrisThemeStage.qml', 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml', 'dock/IrisDock.qml', 'bar/IrisBar.qml')
+    names += ('edit/IrisThemeStage.qml', 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml', 'dock/IrisDock.qml', 'bar/IrisBar.qml', 'bar/island/IslandActivityPage.qml',
+              'components/IrisArtwork.qml', 'IrisConfigSchema.qml', 'settings/IrisOptions.qml', 'stage/IrisCardContent.qml',
+              'stage/IrisStage.qml', 'bar/island/IslandDesktopPage.qml', 'widgets/IrisVitalsFace.qml', 'components/qmldir')
     stock = {name: subprocess.check_output(['git', 'show',
         'edfd44bcd7a6761308c28aaae3155e9fa5177c11:families/iris/'+name], cwd=src) for name in names}
     expected = {name: (src / 'families/iris' / name).read_bytes() for name in names}
@@ -129,8 +131,40 @@ with tempfile.TemporaryDirectory() as root:
     assert snapshot() == stock
     print('PASS 2.33.170 to 2.33.177 / repeat / restore exact new originals')
 
+    extras = ('components/IrisAgentMonitor.qml', 'components/IrisAgentSpark.qml',
+             'components/IrisAgentPanel.qml', 'components/iris_agents.py',
+             'components/IrisAgentsGlyph.qml', 'components/agent-claude.svg',
+             'components/agent-codex.svg', 'components/agent-opencode.svg')
+    assert all(not (plugin/n).exists() for n in extras)
+    for conflict in (b"", b"// belongs to the user"):
+        (plugin/extras[0]).write_bytes(conflict)
+        run("apply", False)
+        assert snapshot() == stock and (plugin/extras[0]).read_bytes() == conflict
+        (plugin/extras[0]).unlink()
+    run("apply")
+    assert all((plugin/n).read_bytes() == (src/"families/iris"/n).read_bytes() for n in extras)
+    deploy(stock)
+    run("apply")
+    run("restore")
+    assert snapshot() == stock and all(not (plugin/n).exists() for n in extras)
+    print("PASS agent files / collision / reinstall / restore")
+    # Upgrade the earlier CPU dial without mistaking it for the Hub original.
+    dial = 'components/IrisBubbleFace.qml'
+    previous_dial = subprocess.check_output(['git', 'show',
+        '5b3f5772b7ab6f486b4e03ccd9c96458cf1ed183:families/iris/' + dial], cwd=src)
+    (backup / dial).parent.mkdir(parents=True, exist_ok=True)
+    (backup / dial).write_bytes(stock[dial])
+    deploy({dial: previous_dial})
+    record.write_text(json.dumps(dict(backup=str(backup), files={
+        dial: hashlib.sha256(previous_dial).hexdigest()})))
+    run('apply')
+    assert snapshot() == expected and previous_dial != expected[dial]
+    run('restore')
+    assert snapshot() == stock
+    print('PASS subpixel CPU dial upgrade and restore')
+
     # Upgrading any prior 2.33.177 overlay must keep the originals of newly tracked files too.
-    for previous in (names[:-4], names[:-3], names[:-2], names[:-1]):
+    for previous in (names[:count] for count in (*range(13, 20), len(names) - 4, len(names) - 2, len(names) - 1)):
         deploy({name: expected[name] for name in previous})
         for name in previous:
             (backup/name).parent.mkdir(parents=True, exist_ok=True)
@@ -143,6 +177,22 @@ with tempfile.TemporaryDirectory() as root:
         run('restore')
         assert snapshot() == stock
         print('PASS upgrade from', len(previous), 'files on 2.33.177 / restore exact originals')
+
+    incompatible = dict(stock, **{'widgets/IrisVitalsFace.qml': b'// incompatible background'})
+    deploy(incompatible)
+    run('apply', False)
+    assert snapshot() == incompatible
+    deploy(stock)
+    print('PASS incompatible desktop trend leaves the whole family unchanged')
+
+    # An incompatible clock page must not leave only the standalone card patched.
+    hidden_page = 'bar/island/IslandDesktopPage.qml'
+    incompatible = dict(stock, **{hidden_page: b'// incompatible clock release'})
+    deploy(incompatible)
+    run('apply', False)
+    assert snapshot() == incompatible
+    deploy(stock)
+    print('PASS hidden vitals conflict leaves the whole family unchanged')
 
     # This widget has a separate release cycle. Neither package can become the
     # other's rollback source when the Hub replaces only one of the two.
@@ -169,6 +219,28 @@ with tempfile.TemporaryDirectory() as root:
     run('restore')
     assert snapshot() == stock and widget.read_bytes() == original + b'\n// new widget release\n'
     print('PASS optional widget / independent replacements / exact originals for both')
+    traffic = home/'.config/inir/widgets/net-traffic/Traffic.qml'
+    traffic.parent.mkdir()
+    network = subprocess.check_output(['git', 'show',
+        'edfd44bcd7a6761308c28aaae3155e9fa5177c11:widgets/net-traffic/Traffic.qml'], cwd=src)
+    current = (src/'widgets/net-traffic/Traffic.qml').read_bytes()
+    traffic.write_bytes(network)
+    run('apply')
+    assert traffic.read_bytes() == current
+    traffic.write_bytes(network + b'\n// new network release\n')
+    run('apply')
+    assert traffic.read_bytes() == current + b'\n// new network release\n'
+    widget.write_bytes(original)
+    run('apply')
+    run('restore')
+    assert widget.read_bytes() == original and snapshot() == stock
+    assert traffic.read_bytes() == network + b'\n// new network release\n'
+    traffic.write_bytes(b'// incompatible network release')
+    run('apply', False)
+    assert traffic.read_bytes() == b'// incompatible network release' and snapshot() == stock
+    assert widget.read_bytes() == original
+    traffic.unlink()
+    print('PASS independent network and workspace updates, restore and conflict')
     widget.write_bytes(b'// incompatible upstream version')
     run('apply', False)
     assert snapshot() == stock and widget.read_bytes() == b'// incompatible upstream version'

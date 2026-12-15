@@ -24,10 +24,18 @@ FILES = ('edit/IrisThemeCard.qml', 'edit/IrisEditBar.qml', 'bar/IrisIsland.qml',
 # The Hub moved the wallpaper preview into a separate component in 2.33.177.
 STAGE = 'edit/IrisThemeStage.qml'
 if (PLUGIN / STAGE).is_file():
-    FILES += (STAGE, 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml', 'dock/IrisDock.qml', 'bar/IrisBar.qml')
-# The optional desktop widget is a separate Hub package, outside the family.
+    FILES += (STAGE, 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml', 'dock/IrisDock.qml', 'bar/IrisBar.qml', 'bar/island/IslandActivityPage.qml',
+              'components/IrisArtwork.qml', 'IrisConfigSchema.qml', 'settings/IrisOptions.qml', 'stage/IrisCardContent.qml',
+              'stage/IrisStage.qml', 'bar/island/IslandDesktopPage.qml', 'widgets/IrisVitalsFace.qml', 'components/qmldir')
+# Empty backup entries denote assets absent from the Hub package.
+ADDITIONS = ('components/IrisAgentMonitor.qml', 'components/IrisAgentSpark.qml',
+             'components/IrisAgentPanel.qml', 'components/iris_agents.py',
+             'components/IrisAgentsGlyph.qml', 'components/agent-claude.svg',
+             'components/agent-codex.svg', 'components/agent-opencode.svg') if (PLUGIN / STAGE).is_file() else ()
+# Each optional desktop widget can be updated separately from the family.
 LANES = 'workspaces/WorkspaceLanes.qml'
-WIDGET = HOME / '.config/inir/widgets' / LANES
+TRAFFIC = 'net-traffic/Traffic.qml'
+WIDGET_PATCHES = {LANES: '140-lanes.patch', TRAFFIC: '230-traffic.patch'}
 RECORD = STATE / 'current.json'
 
 
@@ -54,16 +62,33 @@ def snapshot(path, names=FILES):
 def installed():
     if LINK.resolve() != PLUGIN:
         raise RuntimeError('iRiS usa otra instalación. Se conserva intacta.')
-    paths = {name: PLUGIN / name for name in FILES}
-    if WIDGET.is_file():
-        paths[LANES] = WIDGET
+    paths = {name: PLUGIN / name for name in ADDITIONS + FILES}
+    for name in WIDGET_PATCHES:
+        path = HOME / '.config/inir/widgets' / name
+        if path.is_file():
+            paths[name] = path
     if any(path.resolve() != path for path in paths.values()):
         raise RuntimeError('Los archivos son enlaces. Se conservan intactos.')
     return paths
 
 
 def read_files(paths):
-    return {name: path.read_bytes() for name, path in paths.items()}
+    files = {}
+    for name, path in paths.items():
+        if name in ADDITIONS and not path.exists():
+            files[name] = b""
+        else:
+            files[name] = path.read_bytes()
+            if name in ADDITIONS and not files[name]:
+                raise RuntimeError(f"Empty file already exists: {name}")
+    return files
+
+
+def write_file(name, path, data):
+    if name in ADDITIONS and not data:
+        path.unlink(missing_ok=True)
+    else:
+        atomic(path, data)
 
 
 def patch(stage):
@@ -72,15 +97,15 @@ def patch(stage):
         patches = ('177-gallery.patch', '40-idle.patch', '177-island.patch', '50-glass.patch',
                    '177-blur.patch', '70-controls.patch', '90-icons.patch', '100-vitals.patch',
                    '110-workspaces.patch', '120-dock.patch', '130-joins.patch', '170-playback.patch',
-                   '180-camera.patch')
+                   '180-camera.patch', '190-microphone.patch', '200-artwork.patch', '210-orbit.patch',
+                   '220-device.patch', '240-hidden-vitals.patch', '250-trends.patch', '260-agents.patch')
     else:
         patches = ('10-geometry.patch', '20-cards.patch', '30-clock.patch', '40-idle.patch',
                    '50-glass.patch', '60-blur.patch', '70-controls.patch', '80-clock-open.patch',
                    '90-icons.patch')
-    if (stage / LANES).is_file():
-        patches += ('140-lanes.patch',)
+    patches += tuple(file for name, file in WIDGET_PATCHES.items() if (stage / name).is_file())
     for file in patches:
-        cmd = ['git', 'apply', '--no-index', '-p2' if file == '140-lanes.patch' else '-p3']
+        cmd = ['git', 'apply', '--no-index', '-p2' if file in WIDGET_PATCHES.values() else '-p3']
         def fits(*options):
             return subprocess.run([*cmd, '--check', *options, BASE / file],
                                   cwd=stage, stderr=subprocess.PIPE).returncode == 0
@@ -107,7 +132,7 @@ def install(paths, before, after, restore=False, previous=None):
     try:
         for name in (reversed(paths) if restore else paths):
             if before[name] != after[name]:
-                atomic(paths[name], after[name])
+                write_file(name, paths[name], after[name])
                 done.append(name)
         if installed() != paths or read_files(paths) != after:
             raise RuntimeError('No se pudo verificar la copia instalada.')
@@ -118,8 +143,8 @@ def install(paths, before, after, restore=False, previous=None):
                 name: digest(after[name]) for name in paths})).encode())
     except BaseException:
         for name in reversed(done):
-            if paths[name].read_bytes() == after[name]:
-                atomic(paths[name], before[name])
+            if read_files({name: paths[name]})[name] == after[name]:
+                write_file(name, paths[name], before[name])
         raise
     print('Copia anterior en', backup)
 
@@ -152,15 +177,23 @@ def run(mode):
             return
         with tempfile.TemporaryDirectory(dir=STATE) as tmp:
             stage = Path(tmp)
-            # The Hub can replace either package alone. Preserve the other package's
-            # original files, even when migrating an older family-only installation.
+            # The Hub can replace the family or any widget independently.
+            # Reuse the originals of every package that still matches its record.
             previous = before.copy()
-            for group in (old.keys() - {LANES}, old.keys() & {LANES}):
+            groups = [old.keys() - WIDGET_PATCHES.keys() - set(ADDITIONS)]
+            # A Hub reinstall can replace just the original files, leaving these behind.
+            for name in ADDITIONS:
+                if before[name] and hashes[name] != old.get(name):
+                    raise RuntimeError(f"Local file conflict: {name}")
+                previous[name] = b""
+            groups.extend({name} for name in old.keys() & WIDGET_PATCHES.keys())
+            for group in groups:
                 if group and group <= hashes.keys() and all(hashes[k] == old[k] for k in group):
                     previous.update(snapshot(Path(saved['backup']), group))
             for name, data in previous.items():
                 (stage / name).parent.mkdir(exist_ok=True)
-                (stage / name).write_bytes(data)
+                if name not in ADDITIONS:
+                    (stage / name).write_bytes(data)
             patch(stage)
             after = snapshot(stage, paths)
             if before == after and old == hashes:

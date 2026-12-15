@@ -1,0 +1,8 @@
+<!-- OpenCode logo, light background variant. https://opencode.ai/brand -->
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <rect width="48" height="48" rx="12" fill="#EAE9E6"/>
+  <g transform="translate(12 9) scale(.1)">
+    <path fill="#D2D2D2" d="M180 240H60V120H180V240Z"/>
+    <path fill="#1F1F1F" fill-rule="evenodd" d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z"/>
+  </g>
+</svg>

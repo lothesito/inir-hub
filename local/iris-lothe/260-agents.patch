@@ -1,0 +1,1073 @@
+diff --git a/families/iris/IrisConfigSchema.qml b/families/iris/IrisConfigSchema.qml
+--- a/families/iris/IrisConfigSchema.qml
++++ b/families/iris/IrisConfigSchema.qml
+@@ -5,6 +5,9 @@
+ // installed (plugin.json `configKey`). Defaults also live in defaults/config.json and settings/IrisOptions.qml.
+ JsonObject {
+     property JsonObject vitals: JsonObject {
++        property bool agentCard: true
++        property bool agentIsland: true
++        property bool agentDesktop: false
+         property bool device: true
+         property bool processor: true
+         property bool ram: true
+diff --git a/families/iris/bar/IrisBar.qml b/families/iris/bar/IrisBar.qml
+--- a/families/iris/bar/IrisBar.qml
++++ b/families/iris/bar/IrisBar.qml
+@@ -83,7 +83,8 @@
+         /// Expand the island on a page: `media`, `activity`, `desktop`, `tray` or `tools`, or step through its
+         /// navigation with `next` / `prev` (the same path as scrolling over the navigation row)
+         function page(name: string): void {
+-            if (!["media", "activity", "desktop", "shelf", "weather", "calendar", "vitals", "tray", "tools", "next", "prev"].includes(name)) return
++            if (name === "agents" && !(Config.options?.iris?.vitals?.agentIsland ?? true)) return
++            if (!["media", "activity", "desktop", "shelf", "weather", "calendar", "vitals", "agents", "tray", "tools", "next", "prev"].includes(name)) return
+             GlobalStates.barOpen = true
+             root.islandRequested(true, name)
+         }
+@@ -92,7 +93,8 @@
+         /// Mod+S { spawn "inir" "iris" "togglePage" "desktop"; }
+         /// ```
+         function togglePage(name: string): string {
+-            if (!["media", "activity", "desktop", "shelf", "weather", "calendar", "vitals", "tray", "tools"].includes(name)) return "no such page"
++            if (name === "agents" && !(Config.options?.iris?.vitals?.agentIsland ?? true)) return "disabled"
++            if (!["media", "activity", "desktop", "shelf", "weather", "calendar", "vitals", "agents", "tray", "tools"].includes(name)) return "no such page"
+             GlobalStates.barOpen = true
+             root.islandRequested(true, name + ":toggle")
+             return name
+diff --git a/families/iris/bar/IrisIsland.qml b/families/iris/bar/IrisIsland.qml
+--- a/families/iris/bar/IrisIsland.qml
++++ b/families/iris/bar/IrisIsland.qml
+@@ -273,7 +273,9 @@
+ 
+     readonly property var navKinds: ["media", "activity", "desktop", "shelf", "weather", "calendar", "vitals", "tray", "tools", "focus", "today", "controls", "settings"]
+     // Cards that are pages of the Island too (10-25: more to open than the desktop and the tray).
+-    readonly property var cardPages: ["weather", "calendar", "vitals"]
++    readonly property bool agentsEnabled: Config.options?.iris?.vitals?.agentIsland ?? true
++    onAgentsEnabledChanged: if (!agentsEnabled && page === "agents") page = "desktop"
++    readonly property var cardPages: ["weather", "calendar", "vitals", "agents"]
+     readonly property var navItems: {
+         const saved = Array.from(IrisStyle.structuralValue("bar.navItems", root.navKinds))
+         // The factory lists from before the card pages and the Shelf count as the factory list.
+@@ -307,6 +309,11 @@
+             calendar: "Calendar", vitals: "Vitals", tray: "Tray",
+             tools: "Timers", focus: "Focus panel", today: "Today panel", controls: "Quick controls", settings: "Settings" }
+         const visible = root.navItems.filter(kind => root.navAvailable(kind))
++        if (root.agentsEnabled) {
++            const at = visible.indexOf("vitals")
++            visible.splice(at < 0 ? 0 : at + 1, 0, "agents")
++            labels.agents = Translation.languageCode.toLowerCase().startsWith("es") ? "Agentes" : "Agents"
++        }
+         const out = []
+         let pages = true
+         for (const kind of visible) {
+@@ -3828,8 +3835,18 @@
+                                     Accessible.name: Translation.tr(navSlot.modelData.label ?? "")
+                                     onHoveredChanged: root.hoverNav(navSlot.modelData.kind, navButton.target, navButton.hovered)
+                                     onClicked: root.activateNav(navSlot.modelData.kind)
++                                    Loader {
++                                        anchors.centerIn: parent
++                                        active: navSlot.modelData.kind === "agents"
++                                        sourceComponent: IrisAgentsGlyph {
++                                            implicitWidth: Math.round(19 * root.d)
++                                            ink: navGlyph.color
++                                        }
++                                    }
+                                     Glyph {
++                                        id: navGlyph
+                                         anchors.centerIn: parent
++                                        visible: navSlot.modelData.kind !== "agents"
+                                         text: navSlot.modelData.glyph ?? ""
+                                         fill: navButton.selected ? 1 : 0
+                                         iconSize: 18 * root.d
+diff --git a/families/iris/components/qmldir b/families/iris/components/qmldir
+--- a/families/iris/components/qmldir
++++ b/families/iris/components/qmldir
+@@ -79,3 +79,7 @@
+ IrisScrollFeel 1.0 IrisScrollFeel.qml
+ IrisGroupTitle 1.0 IrisGroupTitle.qml
+ IrisHairline 1.0 IrisHairline.qml
++singleton IrisAgentMonitor 1.0 IrisAgentMonitor.qml
++IrisAgentsGlyph 1.0 IrisAgentsGlyph.qml
++IrisAgentPanel 1.0 IrisAgentPanel.qml
++IrisAgentSpark 1.0 IrisAgentSpark.qml
+diff --git a/families/iris/settings/IrisOptions.qml b/families/iris/settings/IrisOptions.qml
+--- a/families/iris/settings/IrisOptions.qml
++++ b/families/iris/settings/IrisOptions.qml
+@@ -1854,6 +1854,9 @@
+         { section: "sources", group: "New iNiR", label: "Update in a terminal", description: "Opens a terminal for the update, so you can watch it run.", path: "shellUpdates.openTerminalOnUpdate", visibleWhen: "shellUpdates.enabled", kind: "switch", fallback: true, keywords: ["update", "terminal"] },
+         { section: "sources", group: "System readings", label: "Read every", description: "How often CPU, memory and temperatures refresh.", path: "resources.updateInterval", kind: "range", fallback: 3000, min: 500, max: 10000, step: 250, unit: " ms", keywords: ["cpu", "memory", "ram", "vitals", "resources", "polling"] },
+         { section: "sources", group: "System readings", label: "Read the GPU", description: "Adds the graphics card to what Vitals shows.", path: "resources.monitorGpu", kind: "switch", fallback: true, keywords: ["gpu", "graphics", "vitals"] },
++        root.vitalOption("agentCard", "Agents in Vitals", "Agentes en Signos vitales", true, "agents agentes claude t3"),
++        root.vitalOption("agentIsland", "Agents in the Island", "Agentes en la isla", true, "agents agentes isla island"),
++        root.vitalOption("agentDesktop", "Follow an agent in the desktop monitor", "Seguir un agente en el monitor del escritorio", false, "agents agentes escritorio desktop"),
+         root.vitalOption("device", "Device model", "Modelo del equipo", true, "device laptop equipo modelo"),
+         root.vitalOption("processor", "CPU and GPU temperatures", "Temperaturas de CPU y GPU", true, "temperature processor graphics temperatura gpu cpu"),
+         root.vitalOption("ram", "RAM temperature by module", "Temperatura por módulo de RAM", true, "temperature memory memoria temperatura DDR5 DIMM"),
+diff --git a/families/iris/stage/IrisCardContent.qml b/families/iris/stage/IrisCardContent.qml
+--- a/families/iris/stage/IrisCardContent.qml
++++ b/families/iris/stage/IrisCardContent.qml
+@@ -29,6 +29,10 @@
+     property string kind: ""
+     property string screenName: ""
+     property bool contentActive: true
++    property bool agentsOpen: false
++    readonly property bool agentsAllowed: Config.options?.iris?.vitals?.agentCard ?? true
++    onAgentsAllowedChanged: if (!agentsAllowed) agentsOpen = false
++    onKindChanged: agentsOpen = false
+     property date initialCalendarDate: DateTime.clock.date
+     signal calendarDateSelected(date value)
+     readonly property real d: IrisStyle.density
+@@ -87,7 +91,8 @@
+             case "visualizer": return mediaCard
+             case "network": return networkCard
+             case "bluetooth": return bluetoothCard
+-            case "vitals": return vitalsCard
++            case "agents": return agentCard
++            case "vitals": return root.agentsOpen ? agentCard : vitalsCard
+             case "workspaces": return workspacesCard
+             case "updates": return updatesCard
+             case "anime": return animeCard
+@@ -664,6 +669,14 @@
+         }
+     }
+     Component {
++        id: agentCard
++        IrisAgentPanel {
++            island: root.kind === "agents"
++            active: root.contentActive && (!island || (Config.options?.iris?.vitals?.agentIsland ?? true))
++            onBack: root.agentsOpen = false
++        }
++    }
++    Component {
+         id: vitalsCard
+         ColumnLayout {
+             id: vitalsBody
+@@ -683,6 +696,14 @@
+                 glyph: "monitor_heart"
+                 tint: IrisStyle.accent
+                 title: Translation.tr("Vitals")
++                IrisButton {
++                    objectName: "agentsOpen"
++                    visible: root.agentsAllowed
++                    implicitHeight: Math.round(32 * root.d)
++                    implicitWidth: Math.round(84 * root.d)
++                    text: Translation.languageCode.toLowerCase().startsWith("es") ? "Agentes" : "Agents"
++                    onClicked: root.agentsOpen = true
++                }
+                 detail: (product.path && product.modelName ? product.modelName + (ResourceUsage.cpuFrequencyMhz > 0 ? "\n" : "") : "") + (ResourceUsage.cpuFrequencyMhz > 0
+                     ? Translation.tr("%1 cores · %2 GHz").arg(ResourceUsage.cpuCoreUsage.length).arg((ResourceUsage.cpuFrequencyMhz / 1000).toFixed(1))
+                     : product.path && product.modelName ? "" : Translation.tr("What this machine is doing"))
+diff --git a/families/iris/widgets/IrisVitalsFace.qml b/families/iris/widgets/IrisVitalsFace.qml
+--- a/families/iris/widgets/IrisVitalsFace.qml
++++ b/families/iris/widgets/IrisVitalsFace.qml
+@@ -5,6 +5,9 @@
+ import QtQuick.Shapes
+ import qs
+ import qs.services
++import qs.modules.common
++import qs.modules.iris.components
++import qs.modules.iris.state
+ import qs.modules.common.functions
+ import qs.modules.iris.style
+ 
+@@ -12,7 +15,45 @@
+     id: root
+     // A Design may print its own vitals (AIRISU's chart recorder).
+     readonly property bool barsStyle: String(root.widget.familyOption("face", "trend")) === "bars"
+-    designFace: root.barsStyle ? "" : IrisDesign.skin("widgetVitals")
++    readonly property bool following: Config.options?.iris?.vitals?.agentDesktop ?? false
++    designFace: root.following || root.barsStyle ? "" : IrisDesign.skin("widgetVitals")
++
++    HoverHandler { id: faceHover }
++    IrisIconButton {
++        objectName: "agentFollow"
++        z: 2
++        anchors.top: parent.top
++        anchors.right: parent.right
++        anchors.margins: -Math.round(root.padding * .55)
++        visible: !root.following && (faceHover.hovered || hovered) && !GlobalStates.widgetEditMode
++        materialIcon: ""
++        IrisAgentsGlyph {
++            anchors.centerIn: parent
++            implicitWidth: Math.round(19 * IrisStyle.density)
++            ink: IrisStyle.text
++        }
++        tooltip: Translation.languageCode.toLowerCase().startsWith("es") ? "Seguir un agente" : "Follow an agent"
++        quiet: false
++        onClicked: Config.setNestedValue("iris.vitals.agentDesktop", true)
++    }
++    Loader {
++        anchors.fill: parent
++        active: root.following
++        sourceComponent: IrisAgentPanel {
++            desktop: true
++            d: root.k
++            ink: root.ink
++            muted: root.inkSecondary
++            tint: root.accent
++            active: root.live && root.showTrends
++            onBack: Config.setNestedValue("iris.vitals.agentDesktop", false)
++            onExpandAgent: key => {
++                if (!(Config.options?.iris?.vitals?.agentIsland ?? true)) return
++                IrisAgentMonitor.request = key
++                IrisState.islandPageRequest = "agents"
++            }
++        }
++    }
+ 
+     readonly property var resources: Array.from(root.widget._resourceModel ?? [])
+     readonly property var loads: root.resources.filter(entry => ["cpu", "mem", "gpu"].includes(entry.key))
+@@ -233,7 +274,7 @@
+ 
+     FaceText {
+         face: root
+-        visible: root.resources.length === 0
++        visible: !root.following && root.resources.length === 0
+         anchors.centerIn: parent
+         text: Translation.tr("Choose what to watch")
+         color: root.inkTertiary
+@@ -243,7 +284,7 @@
+     // Small: the lead reading over its trend, the next one beside its name at the foot.
+     Loader {
+         anchors.fill: parent
+-        active: root.small && root.leadEntry !== null && !root.barsStyle
++        active: !root.following && root.small && root.leadEntry !== null && !root.barsStyle
+         sourceComponent: ColumnLayout {
+             spacing: root.dp(2)
+             FaceHeader {
+@@ -278,7 +319,7 @@
+     // rest, each load with its own trend.
+     Loader {
+         anchors.fill: parent
+-        active: root.barsStyle && root.leadEntry !== null
++        active: !root.following && root.barsStyle && root.leadEntry !== null
+         sourceComponent: Component { BarsView {} }
+     }
+ 
+@@ -392,7 +433,7 @@
+ 
+     Loader {
+         anchors.fill: parent
+-        active: !root.small && root.leadEntry !== null && !root.barsStyle
++        active: !root.following && !root.small && root.leadEntry !== null && !root.barsStyle
+         sourceComponent: GridLayout {
+             columns: root.medium ? 2 : 1
+             columnSpacing: root.dp(18)
+diff --git a/families/iris/components/IrisAgentMonitor.qml b/families/iris/components/IrisAgentMonitor.qml
+new file mode 100644
+--- /dev/null
++++ b/families/iris/components/IrisAgentMonitor.qml
+@@ -0,0 +1,88 @@
++pragma Singleton
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import Quickshell
++import Quickshell.Io
++import qs
++import qs.services
++
++// Every visible panel holds one reference. A hidden resident Island page owns none.
++Singleton {
++    id: root
++    property var holders: []
++    readonly property int viewers: holders.length
++    function watch(item, active: bool): void {
++        const next = root.holders.filter(v => v && v !== item)
++        if (active) next.push(item)
++        root.holders = next
++    }
++    readonly property bool wanted: root.viewers > 0 && !GlobalStates.screenLocked
++    property var rows: []
++    property string request: ""
++    property bool loaded: false
++    property bool failed: false
++    property bool partial: false
++    readonly property bool es: Translation.languageCode.toLowerCase().startsWith("es")
++    function say(en: string, spanish: string): string { return root.es ? spanish : en }
++    function number(n: real, places: int): string {
++        const plain = n.toFixed(places)
++        return root.es ? plain.replace(".", ",") : plain
++    }
++    function cpu(value): string { return value == null ? "—" : number(value, 1) + " %" }
++    function memory(kib): string {
++        if (kib == null) return "—"
++        return kib >= 1048576 ? number(kib / 1048576, 2) + " GiB" : number(kib / 1024, 0) + " MiB"
++    }
++    function age(sec: int): string {
++        if (sec < 60) return sec + " s"
++        if (sec < 3600) return Math.floor(sec / 60) + " min"
++        if (sec >= 86400) return Math.floor(sec / 86400) + " d " + Math.floor(sec / 3600) % 24 + " h"
++        return Math.floor(sec / 3600) + " h " + Math.floor(sec / 60) % 60 + " m"
++    }
++    function reset(): void {
++        root.rows = []
++        root.loaded = false
++        root.partial = false
++    }
++    function receive(line: string): void {
++        if (!root.wanted || !line) return
++        try {
++            const sample = JSON.parse(line)
++            const prev = new Map(root.rows.map(r => [r.key, r.points]))
++            root.rows = sample.rows.map(r => {
++                const points = prev.get(r.key) ?? []
++                r.points = r.cpu == null ? [] : points.slice(-29).concat([r.cpu])
++                return r
++            })
++            root.failed = !!sample.error
++            root.partial = !!sample.partial
++            root.loaded = true
++        } catch (e) {
++            root.reset()
++            root.failed = true
++        }
++    }
++    onWantedChanged: {
++        retry.stop()
++        root.failed = false
++        if (!root.wanted) root.reset()
++        reader.running = root.wanted
++    }
++    Timer {
++        id: retry
++        interval: 5000
++        onTriggered: if (root.wanted) reader.running = true
++    }
++    Process {
++        id: reader
++        command: ["nice", "-n", "12", "python3", "-I", "-B", Quickshell.shellPath("modules/iris/components/iris_agents.py")]
++        stdout: SplitParser { onRead: data => root.receive(data) }
++        onExited: {
++            if (!root.wanted) return
++            root.reset()
++            root.failed = true
++            retry.restart()
++        }
++    }
++}
+diff --git a/families/iris/components/IrisAgentSpark.qml b/families/iris/components/IrisAgentSpark.qml
+new file mode 100644
+--- /dev/null
++++ b/families/iris/components/IrisAgentSpark.qml
+@@ -0,0 +1,42 @@
++pragma ComponentBehavior: Bound
++import QtQuick
++import QtQuick.Shapes
++import qs.modules.iris.style
++
++Item {
++    id: plot
++    property var samples: []
++    property color tint: IrisStyle.accent
++    property bool large: false
++    // Uniform scale with 100% as the minimum ceiling. Never invent samples on first open.
++    readonly property real ceiling: Math.max(100, ...samples) * 1.08
++    readonly property string line: {
++        if (samples.length < 2) return ""
++        const step = width / (samples.length - 1)
++        return samples.map((v, i) => (i ? "L" : "M") + (i * step).toFixed(1) + " "
++            + ((height - 3) * (1 - v / ceiling) + 1).toFixed(1)).join(" ")
++    }
++    // A Shape derives its implicit dimensions from its paths; never use
++    // that feedback to lay out the plot which supplies their coordinates.
++    Shape {
++        anchors.fill: parent
++        preferredRendererType: Shape.CurveRenderer
++        ShapePath {
++            fillColor: "transparent"
++            strokeColor: plot.tint
++            strokeWidth: plot.large ? 2 : 1.5
++            joinStyle: ShapePath.RoundJoin
++            capStyle: ShapePath.RoundCap
++            PathSvg { path: plot.line }
++        }
++        ShapePath {
++            strokeWidth: -1
++            fillGradient: LinearGradient {
++                y1: 0; y2: plot.height
++                GradientStop { position: 0; color: Qt.alpha(plot.tint, 0.36) }
++                GradientStop { position: 1; color: Qt.alpha(plot.tint, 0) }
++            }
++            PathSvg { path: plot.line ? plot.line + " L" + plot.width + " " + plot.height + " L0 " + plot.height + " Z" : "" }
++        }
++    }
++}
+diff --git a/families/iris/components/IrisAgentPanel.qml b/families/iris/components/IrisAgentPanel.qml
+new file mode 100644
+--- /dev/null
++++ b/families/iris/components/IrisAgentPanel.qml
+@@ -0,0 +1,379 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import QtQuick.Layouts
++import qs.modules.common.widgets
++import qs.modules.iris.style
++import qs.modules.iris.components
++
++Item {
++    id: root
++    required property bool active
++    property bool island: false
++    property bool desktop: false
++    property color ink: IrisStyle.text
++    property color muted: IrisStyle.textSecondary
++    property color tint: IrisStyle.accent
++    property real d: IrisStyle.density
++    signal back()
++    signal expandAgent(string key)
++    property string order: "cpu"
++    property string selected: ""
++    property bool all: false
++    readonly property bool watching: visible && active
++    readonly property var monitor: IrisAgentMonitor
++    readonly property var rows: monitor.rows
++    readonly property var sorted: rows.slice().sort((a,b) =>
++        ((b[root.order] ?? -1) - (a[root.order] ?? -1)) || a.pid - b.pid)
++    readonly property var shown: island && !all ? sorted.slice(0, 3) : sorted
++    readonly property int groupCount: rows.filter(r => r.group).length
++    readonly property int position: rows.findIndex(r => r.key === root.selected)
++    readonly property var agent: position >= 0 ? rows[position] : null
++    readonly property bool detail: !!agent && !desktop
++    readonly property bool tight: desktop && height < 164 * d
++    readonly property bool tiny: desktop && (height < 115 * d || width < 175 * d)
++    readonly property bool available: rows.length > 0 && !monitor.failed
++    readonly property string title: say("Agents", "Agentes")
++    function say(en: string, es: string): string { return IrisAgentMonitor.say(en, es) }
++    function selectStep(step: int): void {
++        if (rows.length) selected = rows[(Math.max(0, position) + rows.length + step) % rows.length].key
++    }
++    function reconcile(): void {
++        if (!monitor.loaded || !watching) return
++        if (island && monitor.request) {
++            selected = monitor.request
++            monitor.request = ""
++        }
++        if (position < 0) selected = desktop && rows.length ? rows[0].key : ""
++    }
++    onRowsChanged: Qt.callLater(reconcile)
++    Connections {
++        target: IrisAgentMonitor
++        function onRequestChanged(): void { if (root.island) Qt.callLater(root.reconcile) }
++    }
++    onWatchingChanged: {
++        IrisAgentMonitor.watch(root, watching)
++        if (watching) Qt.callLater(reconcile)
++    }
++    Component.onCompleted: {
++        IrisAgentMonitor.watch(root, watching)
++        Qt.callLater(reconcile)
++    }
++    Component.onDestruction: IrisAgentMonitor.watch(root, false)
++    implicitHeight: desktop ? 218 * d : layout.implicitHeight
++    objectName: desktop ? "agentDesktop" : island ? "agentIsland" : "agentCard"
++
++    component Caption: IrisText {
++        font.pixelSize: IrisStyle.typeFootnote
++        color: root.muted
++        elide: Text.ElideRight
++    }
++    component Mark: Image {
++        id: mark
++        required property var entry
++        Layout.preferredWidth: Math.round((root.desktop && root.tight ? 24 : 30) * root.d)
++        Layout.preferredHeight: Layout.preferredWidth
++        sourceSize.width: 96
++        sourceSize.height: 96
++        mipmap: true
++        source: {
++            switch (entry?.provider) {
++            case "Claude":
++            case "Claude Code": return "agent-claude.svg"
++            case "Codex": return "agent-codex.svg"
++            case "OpenCode": return "agent-opencode.svg"
++            default: return ""
++            }
++        }
++        Loader {
++            anchors.centerIn: parent
++            width: parent.width * .8
++            height: width
++            active: !!mark.entry && (mark.status === Image.Null || mark.status === Image.Error)
++            sourceComponent: IrisAgentsGlyph { ink: root.tint }
++        }
++    }
++    component Arrow: IrisIconButton {
++        implicitWidth: Math.round((root.desktop && root.tight ? 26 : 32) * root.d)
++        implicitHeight: implicitWidth
++        foreground: root.ink
++        Accessible.name: tooltip
++    }
++    component Stat: RowLayout {
++        property string title
++        property string value
++        property string glyph
++        Layout.fillWidth: true
++        spacing: 8 * root.d
++        MaterialSymbol { text: parent.glyph; iconSize: Math.round(17 * root.d); color: root.tint }
++        Caption { Layout.fillWidth: true; text: parent.title; font.pixelSize: IrisStyle.typeMeta }
++        IrisText { text: parent.value; color: root.ink; font.weight: Font.DemiBold }
++    }
++
++    ColumnLayout {
++        id: layout
++        width: root.width
++        height: root.desktop ? root.height : implicitHeight
++        spacing: (root.tight ? 3 : 9) * root.d
++        RowLayout {
++            Layout.fillWidth: true
++            spacing: 7 * root.d
++            Arrow {
++                objectName: "agentsBack"
++                visible: !root.desktop && (root.detail || !root.island || root.all)
++                materialIcon: "arrow_back"
++                tooltip: root.say("Go back", "Volver")
++                onClicked: {
++                    if (root.detail) root.selected = ""
++                    else if (root.island) root.all = false
++                    else root.back()
++                }
++            }
++            Mark { visible: !!root.agent && !root.tiny; entry: root.agent }
++            IrisAgentsGlyph {
++                visible: !root.agent && !root.tiny
++                ink: root.tint
++                implicitWidth: Math.round(24 * root.d)
++            }
++            ColumnLayout {
++                Layout.fillWidth: true
++                spacing: 1
++                IrisText {
++                    objectName: "agentName"
++                    Layout.fillWidth: true
++                    text: root.agent?.name ?? root.title
++                    color: root.ink
++                    font.pixelSize: root.tight ? IrisStyle.typeMeta : IrisStyle.typeHeadline
++                    font.weight: Font.DemiBold
++                    elide: Text.ElideRight
++                    TapHandler {
++                        enabled: root.desktop && !!root.agent
++                        onTapped: root.expandAgent(root.selected)
++                    }
++                    HoverHandler { enabled: root.desktop; cursorShape: Qt.PointingHandCursor }
++                }
++                Caption {
++                    Layout.fillWidth: true
++                    visible: root.available && !root.tight
++                    text: root.agent ? (root.agent.group ? root.say("T3 group", "Grupo de T3") : "Claude Code")
++                        + "  ·  PID " + root.agent.pid : "Claude  " + (root.rows.length - root.groupCount)
++                        + "    ·    " + root.say("T3 groups", "Grupos de T3") + "  " + root.groupCount
++                }
++            }
++            Arrow {
++                visible: root.desktop
++                objectName: "agentExit"
++                materialIcon: "monitor_heart"
++                tooltip: root.say("Show vitals", "Ver signos vitales")
++                onClicked: root.back()
++            }
++        }
++        Caption {
++            visible: !root.available
++            Layout.fillWidth: true
++            Layout.preferredHeight: 52 * root.d
++            verticalAlignment: Text.AlignVCenter
++            horizontalAlignment: Text.AlignHCenter
++            wrapMode: Text.WordWrap
++            text: root.monitor.failed || root.monitor.partial ? root.say("Read failed. Retrying…", "Error de lectura. Reintentando…")
++                : !root.monitor.loaded ? root.say("Reading…", "Leyendo…")
++                : root.say("No Claude or T3 sessions", "Sin sesiones de Claude ni T3")
++        }
++        IrisSegmented {
++            id: tabs
++            objectName: "agentSort"
++            visible: !root.desktop && !root.detail && root.available
++            Layout.fillWidth: true
++            Layout.preferredHeight: Math.round(34 * root.d)
++            accessibleName: root.say("Sort by", "Ordenar por")
++            options: [{value:"cpu", label:"CPU"}, {value:"ram", label:"RAM"},
++                {value:"age", label:root.say("Uptime", "Abierto")}]
++            current: root.order
++            onPicked: value => root.order = value
++        }
++        ListView {
++            id: list
++            objectName: "agentList"
++            visible: tabs.visible
++            Layout.fillWidth: true
++            Layout.preferredHeight: rowHeight * Math.min(7, count)
++            readonly property int rowHeight: Math.round(44 * root.d)
++            clip: true
++            interactive: contentHeight > height
++            boundsBehavior: Flickable.StopAtBounds
++            model: visible ? root.shown.length : 0
++            delegate: IrisButton {
++                id: row
++                required property int index
++                readonly property var entry: root.shown[index] ?? null
++                objectName: "agentRow" + index
++                width: list.width
++                height: list.rowHeight
++                quiet: true
++                property string pressedKey
++                onPressed: pressedKey = entry?.key ?? ""
++                onClicked: root.selected = pressedKey || entry?.key || ""
++                readonly property string value: !entry ? "" : root.order === "cpu" ? root.monitor.cpu(entry.cpu)
++                    : root.order === "ram" ? root.monitor.memory(entry.ram) : root.monitor.age(entry.age)
++                Accessible.name: (entry?.name ?? "") + " " + value
++                RowLayout {
++                    anchors.fill: parent
++                    anchors.margins: 3 * root.d
++                    spacing: 7 * root.d
++                    Mark { entry: row.entry }
++                    IrisText {
++                        Layout.fillWidth: true
++                        text: row.entry?.name ?? ""
++                        elide: Text.ElideRight
++                        font.pixelSize: IrisStyle.typeMeta
++                        font.weight: Font.DemiBold
++                    }
++                    IrisAgentSpark {
++                        visible: list.width >= 286 * root.d
++                        Layout.preferredWidth: Math.min(98 * root.d, list.width * .22)
++                        Layout.preferredHeight: 22 * root.d
++                        samples: row.entry?.points ?? []
++                        tint: root.tint
++                    }
++                    IrisText {
++                        Layout.minimumWidth: Math.round(78 * root.d)
++                        text: row.value
++                        horizontalAlignment: Text.AlignRight
++                        font.pixelSize: IrisStyle.typeMeta
++                        font.weight: Font.DemiBold
++                    }
++                    MaterialSymbol { text: "chevron_right"; iconSize: Math.round(15 * root.d); color: root.muted }
++                }
++            }
++        }
++        IrisButton {
++            visible: tabs.visible && root.island && !root.all && root.rows.length > 3
++            objectName: "agentsShowAll"
++            Layout.fillWidth: true
++            implicitHeight: Math.round(34 * root.d)
++            text: root.say("View all", "Ver todos") + "  ·  " + root.rows.length
++            onClicked: root.all = true
++        }
++        Loader {
++            Layout.fillWidth: true
++            Layout.fillHeight: root.desktop
++            Layout.preferredHeight: item?.implicitHeight ?? 0
++            active: !!root.agent
++            visible: active
++            sourceComponent: ColumnLayout {
++                readonly property var entry: root.agent
++                readonly property var values: entry?.points ?? []
++                readonly property int n: values.length
++                readonly property real mean: n ? values.reduce((a,b) => a+b, 0) / n : 0
++                id: summary
++                spacing: (root.tight ? 2 : 9) * root.d
++                RowLayout {
++                    Layout.fillWidth: true
++                    ColumnLayout {
++                        spacing: 0
++                        Caption {
++                            visible: !root.desktop
++                            text: root.say("Average CPU", "CPU media") + "  ·  " + (summary.n * 2) + " s"
++                        }
++                        IrisText {
++                            color: root.ink
++                            font.pixelSize: Math.round((root.tiny ? 16 : root.tight ? 21 : 30) * root.d)
++                            font.weight: IrisStyle.figureWeight
++                            text: root.monitor.cpu(root.desktop ? summary.entry?.cpu : summary.n ? summary.mean : null)
++                        }
++                    }
++                    Item { Layout.fillWidth: true }
++                    Caption {
++                        visible: !root.tiny
++                        horizontalAlignment: Text.AlignRight
++                        text: root.desktop ? "CPU" : root.say("Peak", "Pico") + "  ·  2 s\n"
++                            + root.monitor.cpu(summary.n ? Math.max(...summary.values) : null)
++                    }
++                }
++                IrisAgentSpark {
++                    Layout.fillWidth: true
++                    Layout.fillHeight: root.desktop
++                    Layout.preferredHeight: (root.desktop ? 44 : 85) * root.d
++                    Layout.minimumHeight: 0
++                    visible: !root.tiny
++                    large: true
++                    tint: root.tint
++                    samples: summary.values
++                    Caption {
++                        anchors.centerIn: parent
++                        visible: summary.n < 2 && parent.height > implicitHeight
++                        text: root.say("Collecting samples…", "Tomando muestras…")
++                    }
++                }
++                RowLayout {
++                    Layout.fillWidth: true
++                    visible: root.desktop && !root.tiny
++                    Caption { text: "RAM  " + root.monitor.memory(summary.entry?.ram); color: root.ink }
++                    Item { Layout.fillWidth: true }
++                    Caption { text: root.monitor.age(summary.entry?.age ?? 0); color: root.ink }
++                }
++                Stat {
++                    visible: !root.desktop
++                    glyph: "memory"
++                    title: root.say("Proportional RAM", "RAM proporcional")
++                    value: root.monitor.memory(summary.entry?.ram)
++                }
++                Stat {
++                    visible: !root.desktop
++                    glyph: "schedule"
++                    title: root.say("Open for", "Abierto hace")
++                    value: root.monitor.age(summary.entry?.age ?? 0)
++                }
++                Stat {
++                    visible: !root.desktop
++                    glyph: "account_tree"
++                    title: root.say("Processes", "Procesos")
++                    value: String(summary.entry?.count ?? 0)
++                }
++            }
++        }
++        RowLayout {
++            visible: root.desktop && root.available
++            Layout.fillWidth: true
++            spacing: 4 * root.d
++            Arrow {
++                objectName: "agentPrev"
++                materialIcon: "chevron_left"; tooltip: root.say("Previous agent", "Agente anterior")
++                enabled: root.rows.length > 1
++                onClicked: root.selectStep(-1)
++            }
++            Item { Layout.fillWidth: true }
++            Repeater {
++                model: root.desktop && root.rows.length * 11 * root.d < root.width - 84 * root.d ? root.rows.length : 0
++                Rectangle {
++                    required property int index
++                    implicitWidth: (root.position === index ? 15 : 5) * root.d
++                    implicitHeight: 5 * root.d
++                    color: root.position === index ? root.tint : Qt.alpha(root.ink, .32)
++                    radius: height/2
++                    Behavior on implicitWidth { NumberAnimation { duration: IrisStyle.duration(145) } }
++                }
++            }
++            Caption {
++                visible: root.desktop && root.rows.length * 11 * root.d >= root.width - 84 * root.d
++                text: (root.position+1) + " / " + root.rows.length
++            }
++            Item { Layout.fillWidth: true }
++            Arrow {
++                objectName: "agentNext"
++                materialIcon: "chevron_right"; tooltip: root.say("Next agent", "Agente siguiente")
++                enabled: root.rows.length > 1
++                onClicked: root.selectStep(1)
++            }
++        }
++        Caption {
++            Layout.fillWidth: true
++            wrapMode: Text.WordWrap
++            visible: !root.desktop && root.available
++            text: root.monitor.partial ? root.say("Some processes are unavailable", "Faltan datos de algunos procesos")
++                : root.order === "ram" || root.detail ? root.say("RAM (PSS) every 20 s. 100% CPU = one core.", "RAM (PSS) cada 20 s. 100 % de CPU = un núcleo.")
++                : root.order === "age" ? root.say("Time since launch, including idle time.", "Tiempo abierto, incluidas las pausas.")
++                : root.say("100% CPU = one core. Last minute while open.", "100 % de CPU = un núcleo. Último minuto visible.")
++        }
++    }
++}
+diff --git a/families/iris/components/iris_agents.py b/families/iris/components/iris_agents.py
+new file mode 100644
+--- /dev/null
++++ b/families/iris/components/iris_agents.py
+@@ -0,0 +1,159 @@
++"""Read only Claude Desktop's agent trees and T3's provider scopes, on demand."""
++import json
++import os
++from pathlib import Path
++import sys
++import time
++
++UID = os.getuid()
++APP = Path(f"/sys/fs/cgroup/user.slice/user-{UID}.slice/user@{UID}.service/app.slice")
++PROC = Path("/proc")
++HZ = os.sysconf("SC_CLK_TCK")
++INTERVAL = 2
++MEMORY_INTERVAL = 20
++
++
++def process(pid):
++    # The command name can contain spaces and right parentheses.
++    name, rest = (PROC / str(pid) / "stat").read_bytes().rsplit(b") ", 1)
++    fields = rest.split()
++    return (name.partition(b"(")[2], int(fields[1]), int(fields[19]),
++            int(fields[11]) + int(fields[12]))
++
++
++def members(scope):
++    result = {}
++    for pid in set(map(int, (scope / "cgroup.procs").read_bytes().split())):
++        try:
++            result[pid] = process(pid)
++        except (OSError, ValueError, IndexError):
++            continue  # The process may have gone away since cgroup.procs.
++    return result
++
++
++def sessions(procs):
++    """Partition at the nearest Claude ancestor. Never charge the Electron UI."""
++    owners = {}
++    for pid in procs:
++        trail = set()
++        cur = pid
++        while cur in procs and cur not in trail:
++            name, parent, _, _ = procs[cur]
++            if name == b"claude":
++                owners.setdefault(cur, {})[pid] = procs[pid]
++                break
++            if name == b"claude-desktop":
++                break
++            trail.add(cur)
++            cur = parent
++    return owners
++
++
++def pss(procs):
++    total = 0
++    for pid, (_, _, birth, _) in procs.items():
++        try:
++            with (PROC / str(pid) / "smaps_rollup").open("rb") as stats:
++                value = next(int(s.split()[1]) for s in stats if s.startswith(b"Pss:"))
++            if process(pid)[2] != birth:
++                return None
++            total += value
++        except (OSError, StopIteration, ValueError, IndexError):
++            return None  # Never present a partial total as complete.
++    return total
++
++
++def discover():
++    partial = False
++    groups = []
++    desktop = {}
++    agents = APP / "app-t3code.slice/app-t3code-agents.slice"
++    for scope in APP.iterdir():
++        if scope.name.startswith(("app-com.anthropic.Claude-", r"app-niri-claude\x2ddesktop-")):
++            try:
++                desktop.update(members(scope))
++            except (OSError, ValueError):
++                partial = True
++    for pid, tree in sessions(desktop).items():
++        groups.append(("Claude", pid, tree, None, ""))
++    for scope in sorted(agents.glob("*/t3code-*.scope")):
++        try:
++            tree = members(scope)
++            if not tree:
++                continue
++            pid = min(tree, key=lambda k: (tree[k][2], k))
++            user = scope.name.split("-")[1]
++            provider = {"codex": "Codex", "opencode": "OpenCode", "claude": "Claude Code"}.get(user, "T3")
++            usec = int(next(l.split()[1] for l in (scope / "cpu.stat").read_bytes().splitlines()
++                            if l.startswith(b"usage_usec ")))
++            groups.append((provider, pid, tree, usec, str(scope.stat().st_ino)))
++        except (OSError, IndexError, ValueError, StopIteration):
++            partial = True
++    return sorted(groups, key=lambda g: (g[2][g[1]][2], g[1])), partial
++
++
++class Reader:
++    def __init__(self):
++        self.previous = {}
++        self.labels = {}
++
++    def read(self):
++        groups, partial = discover()
++        now = time.monotonic()
++        uptime = float((PROC / "uptime").read_bytes().split()[0])
++        rows, current = [], {}
++        used = set(self.labels.values())
++        for provider, pid, tree, usec, inode in groups:
++            birth = tree[pid][2]
++            key = f"{pid}-{birth}-{inode}"
++            if key not in self.labels:
++                idx = 1
++                while (provider, idx) in used:
++                    idx += 1
++                self.labels[key] = (provider, idx)
++                used.add((provider, idx))
++            idx = self.labels[key][1]
++            ticks = {(p, rec[2]): rec[3] for p, rec in tree.items()}
++            prior = self.previous.get(key)
++            cpu = None
++            if prior and now > prior["time"]:
++                if usec is None:
++                    delta = sum(v - prior["ticks"].get(k, v) for k, v in ticks.items()) / HZ
++                else:
++                    delta = (usec - prior["usec"]) / 1e6
++                if delta >= 0:
++                    cpu = round(100 * delta / (now - prior["time"]), 1)
++            if prior is None:
++                mem, stamp = None, now - MEMORY_INTERVAL
++            elif now - prior["memTime"] < MEMORY_INTERVAL:
++                mem, stamp = prior["ram"], prior["memTime"]
++            else:
++                mem, stamp = pss(tree), now
++            current[key] = dict(ticks=ticks, usec=usec, time=now, memTime=stamp, ram=mem)
++            name = f"{provider} {idx:02}" if usec is None or idx > 1 else provider
++            rows.append(dict(key=key, name=name, provider=provider, pid=pid, group=usec is not None,
++                             age=max(0, int(uptime - birth/HZ)), count=len(tree), cpu=cpu,
++                             ram=mem, ramAge=int(now-stamp)))
++        self.previous = current
++        self.labels = {k: self.labels[k] for k in current}
++        return dict(rows=rows, partial=partial)
++
++
++def main():
++    reader = Reader()
++    while True:
++        start = time.monotonic()
++        try:
++            result = reader.read()
++        except (ValueError, OSError, IndexError):
++            result = dict(rows=[], error=True)
++            reader = Reader()
++        print(json.dumps(result, separators=(",", ":")), flush=True)
++        time.sleep(max(.25, INTERVAL - (time.monotonic()-start)))
++
++
++if __name__ == "__main__":
++    try:
++        main()
++    except BrokenPipeError:
++        sys.exit(0)
+diff --git a/families/iris/components/IrisAgentsGlyph.qml b/families/iris/components/IrisAgentsGlyph.qml
+new file mode 100644
+--- /dev/null
++++ b/families/iris/components/IrisAgentsGlyph.qml
+@@ -0,0 +1,43 @@
++pragma ComponentBehavior: Bound
++
++import QtQuick
++import QtQuick.Shapes
++
++// Overlapping sessions. A single ink keeps the prompt legible on an inverted tab.
++Item {
++    id: root
++    required property color ink
++    implicitWidth: 24
++    implicitHeight: implicitWidth
++
++    Shape {
++        anchors.centerIn: parent
++        width: 24
++        height: 24
++        scale: Math.min(root.width, root.height) / 24
++        preferredRendererType: Shape.CurveRenderer
++
++        ShapePath {
++            strokeColor: root.ink
++            strokeWidth: 2
++            capStyle: ShapePath.RoundCap
++            joinStyle: ShapePath.RoundJoin
++            fillColor: "transparent"
++            PathSvg { path: "M6.5 3.25 H18.5 Q22 3.25 22 6.75 V15" }
++        }
++        ShapePath {
++            strokeColor: root.ink
++            strokeWidth: 2
++            fillColor: Qt.alpha(root.ink, 0.12)
++            PathSvg { path: "M5 7.25 H15 Q18 7.25 18 10.25 V17.75 Q18 20.75 15 20.75 H5 Q2 20.75 2 17.75 V10.25 Q2 7.25 5 7.25 Z" }
++        }
++        ShapePath {
++            strokeColor: root.ink
++            strokeWidth: 2
++            capStyle: ShapePath.RoundCap
++            joinStyle: ShapePath.RoundJoin
++            fillColor: "transparent"
++            PathSvg { path: "M6 11.6 L8.5 14 L6 16.4 M11 16.4 H14" }
++        }
++    }
++}
+diff --git a/families/iris/components/agent-claude.svg b/families/iris/components/agent-claude.svg
+new file mode 100644
+--- /dev/null
++++ b/families/iris/components/agent-claude.svg
+@@ -0,0 +1,26 @@
++<!-- Adapted from @lobehub/icons-static-svg 1.107.0, claude. https://github.com/lobehub/lobe-icons
++MIT License
++
++Copyright (c) 2023 LobeHub
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
++  <rect width="48" height="48" rx="12" fill="#D97757"/>
++  <path fill="#fff" transform="translate(6.5 6.5) scale(1.45833)" d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/>
++</svg>
+diff --git a/families/iris/components/agent-codex.svg b/families/iris/components/agent-codex.svg
+new file mode 100644
+--- /dev/null
++++ b/families/iris/components/agent-codex.svg
+@@ -0,0 +1,33 @@
++<!-- Adapted from @lobehub/icons-static-svg 1.107.0, codex. https://github.com/lobehub/lobe-icons
++MIT License
++
++Copyright (c) 2023 LobeHub
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE. -->
++<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
++  <rect width="48" height="48" rx="12" fill="#fff"/>
++  <defs>
++    <linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="12" x2="12" y1="3" y2="21">
++      <stop stop-color="#B1A7FF"/>
++      <stop offset=".5" stop-color="#7A9DFF"/>
++      <stop offset="1" stop-color="#3941FF"/>
++    </linearGradient>
++  </defs>
++  <path fill="url(#blue)" fill-rule="evenodd" transform="scale(2)" d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z"/>
++</svg>
+diff --git a/families/iris/components/agent-opencode.svg b/families/iris/components/agent-opencode.svg
+new file mode 100644
+--- /dev/null
++++ b/families/iris/components/agent-opencode.svg
+@@ -0,0 +1,8 @@
++<!-- OpenCode logo, light background variant. https://opencode.ai/brand -->
++<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
++  <rect width="48" height="48" rx="12" fill="#EAE9E6"/>
++  <g transform="translate(12 9) scale(.1)">
++    <path fill="#D2D2D2" d="M180 240H60V120H180V240Z"/>
++    <path fill="#1F1F1F" fill-rule="evenodd" d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z"/>
++  </g>
++</svg>

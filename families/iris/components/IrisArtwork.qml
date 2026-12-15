@@ -42,10 +42,18 @@ Item {
     Loader {
         id: leaving
         anchors.fill: parent
-        active: cover.painted
+        // Allocate once on the first request. Image.Ready only reconnects the
+        // texture. Keep the sampler idle and release its layer between covers.
+        active: false
+        Binding on active {
+            when: root.source.length > 0
+            value: true
+            restoreMode: Binding.RestoreNone
+        }
+        visible: cover.painted
         sourceComponent: GlyphDissolve {
             surface: "artwork"
-            source: cover
+            source: cover.painted ? cover : null
             radius: root.radius
             way: root.melting ? root.way : 0
             corner: root.melting && root.way === 45

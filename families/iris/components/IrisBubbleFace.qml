@@ -848,13 +848,18 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         implicitWidth: Math.round((root.compactCell ? 15 : 18) * root.d)
                         tint: vitalsFace.state
-                        // Keep the easing, but only rebuild the arc after 0.4 screen pixels of
-                        // travel. Always paint the exact reading at the end of the transition.
+                        id: cpuDial
+                        // Don't start the frame clock for a subpixel change. On longer
+                        // sweeps, redraw once per pixel of travel and at the exact end.
+                        readonly property real arcPixels: radius * 4 * Math.PI / 3 * Screen.devicePixelRatio
                         property real animatedLoad: vitalsFace.load
-                        Behavior on animatedLoad { enabled: vitalsFace.visible; NumberAnimation { duration: IrisStyle.duration(220); easing.type: IrisStyle.feedbackEasing } }
+                        Behavior on animatedLoad {
+                            id: loadMotion
+                            enabled: vitalsFace.visible && Math.abs(loadMotion.targetValue - cpuDial.progress) * cpuDial.arcPixels >= 1
+                            NumberAnimation { duration: IrisStyle.duration(220); easing.type: IrisStyle.feedbackEasing }
+                        }
                         onAnimatedLoadChanged: {
-                            const travel = Math.abs(animatedLoad - progress) * radius * 4 * Math.PI / 3
-                            if (animatedLoad === vitalsFace.load || travel * Screen.devicePixelRatio >= 0.4)
+                            if (animatedLoad === vitalsFace.load || Math.abs(animatedLoad - progress) * arcPixels >= 1)
                                 progress = animatedLoad
                         }
                     }
@@ -972,7 +977,11 @@ Item {
                                 implicitSize: Math.round(shellUpdateFace.width - (10 + 4 * root.absorb) * root.d)
                                 color: root.highlight
                             }
-                            FrameAnimation {
+                            // The orbit takes nine seconds. Sample the same wall-clock position
+                            // without forcing a frame at the display rate for this small mark.
+                            Timer {
+                                interval: 32
+                                repeat: true
                                 running: markHost.drawing && shellUpdateFace.moving
                                 onTriggered: markHost.place()
                                 onRunningChanged: if (running) markHost.place()

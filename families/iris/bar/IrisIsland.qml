@@ -235,16 +235,24 @@ Item {
         repeat: true
         running: root.visible && !root.suppressed && (
             root.tasks.some(job => Number(job.progress ?? -1) < 0)
-            || (root.micLive && (root.compactMode === "mic" || root.compactMode === "camera")))
+            || (root.micLive && ((root.compactMode === "mic" && !root.micStreamsMuted) || root.compactMode === "camera")))
         onTriggered: root.now = Date.now()
         onRunningChanged: root.now = Date.now()
     }
-    // A call, as a phone shows one: since when something has been listening through the microphone.
+    // Time since the capture link opened. A link can remain open while muted.
     property real micSince: 0
     readonly property bool micLive: root.micTile
     onMicLiveChanged: root.micSince = root.micLive ? Date.now() : 0
     readonly property string micElapsed: root.micSince > 0 ? root.clockText(Math.max(0, Math.floor((root.now - root.micSince) / 1000))) : "0:00"
-    readonly property string micApp: String((Privacy.micApps ?? [])[0] ?? "")
+    // PipeWire exposes one link per channel. The stream, not the app name, owns the mute switch.
+    readonly property var micStreams: Array.from(new Set((Privacy.micLinks ?? [])
+        .map(link => link?.target).filter(node => node?.isStream && !node.isSink)))
+    readonly property bool micStreamsMuted: root.micStreams.length > 0
+        && root.micStreams.every(node => node?.ready && node.audio?.muted)
+    readonly property string micApp: {
+        const current = root.micStreams.find(node => node?.ready && !node.audio?.muted)
+        return current ? Privacy.nameOf(current) : String((Privacy.micApps ?? [])[0] ?? "")
+    }
     function elapsedOf(job): string {
         return root.clockText(Math.max(0, Math.floor((root.now - Number(job?.started ?? root.now)) / 1000)))
     }
@@ -265,7 +273,9 @@ Item {
 
     readonly property var navKinds: ["media", "activity", "desktop", "shelf", "weather", "calendar", "vitals", "tray", "tools", "focus", "today", "controls", "settings"]
     // Cards that are pages of the Island too (10-25: more to open than the desktop and the tray).
-    readonly property var cardPages: ["weather", "calendar", "vitals"]
+    readonly property bool agentsEnabled: Config.options?.iris?.vitals?.agentIsland ?? true
+    onAgentsEnabledChanged: if (!agentsEnabled && page === "agents") page = "desktop"
+    readonly property var cardPages: ["weather", "calendar", "vitals", "agents"]
     readonly property var navItems: {
         const saved = Array.from(IrisStyle.structuralValue("bar.navItems", root.navKinds))
         // The factory lists from before the card pages and the Shelf count as the factory list.
@@ -299,6 +309,11 @@ Item {
             calendar: "Calendar", vitals: "Vitals", tray: "Tray",
             tools: "Timers", focus: "Focus panel", today: "Today panel", controls: "Quick controls", settings: "Settings" }
         const visible = root.navItems.filter(kind => root.navAvailable(kind))
+        if (root.agentsEnabled) {
+            const at = visible.indexOf("vitals")
+            visible.splice(at < 0 ? 0 : at + 1, 0, "agents")
+            labels.agents = Translation.languageCode.toLowerCase().startsWith("es") ? "Agentes" : "Agents"
+        }
         const out = []
         let pages = true
         for (const kind of visible) {
@@ -2510,20 +2525,21 @@ Item {
                 PrivacyMarks { Layout.alignment: Qt.AlignVCenter; spelled: false }
             }
 
-            // A call: the green handset and how long it has run at the start, the sound moving in green at the end.
+            // A muted stream still owns its capture link. Keep the indicator visible.
             CompactRow {
                 id: micRow
                 mode: "mic"
                 Glyph {
                     Layout.alignment: Qt.AlignVCenter
-                    text: /discord|zoom|teams|meet|skype|telegram|whatsapp|signal|slack|call/i.test(root.micApp) ? "call" : "mic"
+                    text: root.micStreamsMuted ? "mic_off"
+                        : /discord|zoom|teams|meet|skype|telegram|whatsapp|signal|slack|call/i.test(root.micApp) ? "call" : "mic"
                     iconSize: 17 * root.d
                     color: IrisStyle.identity.green
                 }
                 Tabular {
                     Layout.alignment: Qt.AlignVCenter
-                    text: root.micElapsed
-                    color: IrisStyle.identity.green
+                    text: root.micStreamsMuted ? Translation.tr("Muted") : root.micElapsed
+                    color: root.micStreamsMuted ? IrisStyle.textSecondary : IrisStyle.identity.green
                     font.pixelSize: IrisStyle.typeBody * root.clockScale
                     font.weight: IrisStyle.weight(Font.DemiBold)
                 }
@@ -2531,6 +2547,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
                     text: root.micApp
+                    textFormat: Text.PlainText
                     color: IrisStyle.textSecondary
                     font.pixelSize: IrisStyle.typeLabel
                     font.weight: IrisStyle.weight(Font.Medium)
@@ -2538,6 +2555,7 @@ Item {
                 }
                 IrisVisualizer {
                     Layout.alignment: Qt.AlignVCenter
+                    visible: !root.micStreamsMuted
                     running: visible && !root.suppressed && root.compactMode === "mic" && !root.visualExpanded
                     tint: IrisStyle.identity.green
                     barHeight: 15 * root.d
@@ -3817,8 +3835,18 @@ Item {
                                     Accessible.name: Translation.tr(navSlot.modelData.label ?? "")
                                     onHoveredChanged: root.hoverNav(navSlot.modelData.kind, navButton.target, navButton.hovered)
                                     onClicked: root.activateNav(navSlot.modelData.kind)
-                                    Glyph {
+                                    Loader {
                                         anchors.centerIn: parent
+                                        active: navSlot.modelData.kind === "agents"
+                                        sourceComponent: IrisAgentsGlyph {
+                                            implicitWidth: Math.round(19 * root.d)
+                                            ink: navGlyph.color
+                                        }
+                                    }
+                                    Glyph {
+                                        id: navGlyph
+                                        anchors.centerIn: parent
+                                        visible: navSlot.modelData.kind !== "agents"
                                         text: navSlot.modelData.glyph ?? ""
                                         fill: navButton.selected ? 1 : 0
                                         iconSize: 18 * root.d

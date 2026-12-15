@@ -21,17 +21,53 @@ Guarda las versiones anteriores en `~/work/_backups/AAAA-MM/iris-lothe/`. El reg
 
 ### Cambios en iRiS 2.33.177
 
+El parche 250 conserva la última curva de Signos vitales mientras las ventanas cubren el escritorio.
+La gráfica retoma las muestras actuales al volver, al editar, al pasar el puntero o al abrir la vista general.
+Los números, los colores de alerta y el historial del servicio siguen activos.
+Comprueba ambos ciclos con `python3 test_trends.py`.
+
 La versión oficial ya reserva el espacio de desplazamiento y elige un solo efecto para el vidrio de los widgets.
 Con `IrisThemeStage.qml` presente, el instalador usa los parches `177-gallery`, `177-island` y `177-blur` para las partes que cambiaron.
 La galería conserva la proporción nueva y comparte el tamaño de decodificación entre las tarjetas visibles.
 Otras vistas conservan su tamaño original. El nuevo panel de tipo dashboard se carga solo al abrirlo.
 
+### Agentes
+
+Los iconos de Claude y Codex son adaptaciones locales de [LobeHub](https://github.com/lobehub/lobe-icons) con licencia MIT. El de [OpenCode](https://opencode.ai/brand) usa la versión para fondo claro. Si el proveedor no se reconoce, se muestran las terminales de Agentes.
+
+El parche `260-agents` añade tres vistas en iRiS 2.33.177. En Ajustes → Fuentes → Signos vitales puedes activar cada una por separado.
+
+- En Signos vitales, pulsa **Agentes** para ordenar la lista por CPU, RAM o tiempo abierto. Pulsa una fila para ver su historial.
+- En la isla, pulsa las dos terminales superpuestas para ver los tres primeros. **Ver todos** abre la lista completa. También puedes usar `inir iris page agents`.
+- En el monitor del escritorio, pulsa el icono de las terminales que aparece al pasar el puntero. Las flechas cambian de agente y el pulso vuelve a los sensores. El nombre abre el detalle si activaste Agentes en la isla.
+
+El lector usa los grupos de procesos de Linux de Claude Desktop y T3. Cuenta cada proceso de Claude en el árbol de su sesión más cercana. Excluye la interfaz de Claude Desktop. Cada grupo de T3 puede reunir varias conversaciones del mismo proveedor. El tiempo abierto incluye las pausas.
+
+El 100 % equivale a un núcleo lógico. La CPU usa diferencias entre muestras cada dos segundos. En Claude se cuentan los procesos observados en ambas muestras. En T3 se usa el contador del grupo. Los gráficos de las filas siempre muestran CPU. El detalle usa hasta 30 intervalos. La RAM proporcional (PSS) reparte las páginas compartidas. Se actualiza cada 20 segundos y muestra una raya si falta una lectura.
+
+Las tres vistas comparten un proceso que se detiene cuando se oculta la última vista o se bloquea la pantalla. El historial solo vive en memoria. El lector no abre los mensajes, los títulos ni los argumentos de los procesos.
+
+Pruebas locales desde esta carpeta
+
+```sh
+python3 -B test_agents.py
+python3 -B test_overlay.py
+python3 -B test_update.py
+```
+
 ### Widget Espacios de trabajo
 
 Si instalaste el widget, el parche `140-lanes` guarda hasta 64 resultados de búsqueda de iconos, incluidos los fallidos.
 El widget descarta esos resultados al cambiar el catálogo, las opciones de búsqueda o el tema de iconos.
-El Hub actualiza el widget y la familia por separado. El instalador conserva el original de cada uno para restaurarlos juntos.
-Si falta el widget, el instalador lo omite. Si hay un conflicto, revisa el registro antes de volver a aplicar los cambios.
+
+### Widget Red
+
+El parche `230-traffic` conserva el último minuto de tráfico cuando iNiR considera que las ventanas cubren el fondo.
+Al mostrar el escritorio, abrir la vista general, editar el widget o apuntarlo con el ratón, actualiza las curvas con esas muestras.
+Si configuras el fondo para que nunca se pause, la gráfica sigue activa. La pausa por pantalla completa sigue las reglas de energía de iNiR.
+
+El Hub actualiza cada widget y la familia por separado. El instalador omite los widgets ausentes y conserva cada original para restaurarlos juntos.
+Si hay un conflicto, revisa el registro antes de volver a aplicar los cambios.
 
 ## Consultar el estado
 
@@ -83,6 +119,7 @@ python3 test_vitals.py
 python3 test_workspaces.py
 python3 test_dock.py
 python3 test_joins.py
+python3 test_traffic.py
 python3 test_overlay.py
 python3 test_update.py
 ```
@@ -185,8 +222,14 @@ La primera búsqueda de una aplicación desconocida aún puede tardar. `python3 
 
 ### Indicador de CPU en la barra
 
-En iRiS 2.33.177, `100-vitals.patch` conserva la lectura numérica y la duración de la animación.
-El arco solo se redibuja cuando la punta recorre al menos 0,4 píxeles según Qt o llega al valor final.
+El parche `240-hidden-vitals` libera la gráfica y las filas de «Signos vitales» al terminar el cierre de la tarjeta flotante.
+Los anillos del reloj siguen precargados, pero dejan de recibir datos cuando Qt oculta la página.
+La primera lectura al volver aparece de inmediato. Las siguientes conservan su animación.
+El servicio común mantiene su historial y su frecuencia de lectura.
+
+En iRiS 2.33.177, `100-vitals.patch` conserva la lectura numérica y la frecuencia de los sensores.
+Si el cambio mueve la punta menos de un píxel de Qt, el indicador pasa directamente al valor exacto.
+En movimientos mayores, conserva la curva y la duración. Dibuja el arco al avanzar al menos un píxel y al llegar al valor final.
 El umbral tiene en cuenta el radio del arco y la escala que Qt indica para la pantalla.
 El ajuste solo afecta al indicador de CPU de dos filas.
 

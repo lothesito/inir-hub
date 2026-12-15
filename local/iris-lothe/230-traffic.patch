@@ -1,0 +1,46 @@
+diff --git a/widgets/net-traffic/Traffic.qml b/widgets/net-traffic/Traffic.qml
+index 37e9501..062bebf 100644
+--- a/widgets/net-traffic/Traffic.qml
++++ b/widgets/net-traffic/Traffic.qml
+@@ -35,13 +35,21 @@ AbstractBackgroundWidget {
+     readonly property int keep: 60
+     property string iface: ""
+     property bool routed: false
+-    // [{ down, up, got, sent }]: bytes per second and bytes in that second, newest last.
++    // Keep the minute rolling under windows, without rebuilding both curves and
++    // their labels until the desktop is visible again. Reuse the output's
++    // existing motion policy, including its "never pause" setting.
++    readonly property bool presenting: root.motionActive !== false || GlobalStates.widgetEditMode
++        || GlobalStates.overviewOpen || NiriService.inOverview || pointer.hovered
++    HoverHandler { id: pointer; enabled: !root.motionActive }
++    property var _recent: []
+     property var samples: []
++    onPresentingChanged: if (root.presenting) root.samples = root._recent
+     property real _rx: -1
+     property real _tx: -1
+     property real _at: 0
+     function forget(): void {
+-        root.samples = []
++        root._recent = []
++        root.samples = root._recent
+         root._rx = -1
+         root._tx = -1
+     }
+@@ -62,6 +70,7 @@ AbstractBackgroundWidget {
+         path: "/proc/net/dev"
+         printErrors: false
+         onLoaded: {
++            if (!root.sampling) return
+             const now = Date.now()
+             const read = Logic.countersOf(counters.text(), root.iface)
+             if (!read) {
+@@ -73,7 +82,8 @@ AbstractBackgroundWidget {
+                 const seconds = (now - root._at) / 1000
+                 const got = read.rx - root._rx
+                 const sent = read.tx - root._tx
+-                root.samples = Logic.pushed(root.samples, { down: got / seconds, up: sent / seconds, got: got, sent: sent }, root.keep)
++                root._recent = Logic.pushed(root._recent, { down: got / seconds, up: sent / seconds, got: got, sent: sent }, root.keep)
++                if (root.presenting) root.samples = root._recent
+             }
+             root._rx = read.rx
+             root._tx = read.tx

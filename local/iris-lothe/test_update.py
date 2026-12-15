@@ -51,7 +51,9 @@ with tempfile.TemporaryDirectory() as tmp:
                  'components/IrisMorphSurface.qml', 'components/IrisPulse.qml', 'components/IrisVisualizer.qml',
                  'field/IrisField.qml', 'field/IrisGlassSource.qml', 'widgets/IrisWidgetFace.qml',
                  'control/IrisQuickPanel.qml', 'control/IrisControlGrid.qml', 'pieces/IrisPieces.qml',
-                 'edit/IrisThemeStage.qml', 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml', 'dock/IrisDock.qml', 'bar/IrisBar.qml']:
+                 'edit/IrisThemeStage.qml', 'components/IrisBubbleFace.qml', 'bar/island/IslandWorkspaces.qml', 'dock/IrisDock.qml', 'bar/IrisBar.qml', 'bar/island/IslandActivityPage.qml',
+                 'components/IrisArtwork.qml', 'IrisConfigSchema.qml', 'settings/IrisOptions.qml', 'stage/IrisCardContent.qml',
+              'stage/IrisStage.qml', 'bar/island/IslandDesktopPage.qml', 'widgets/IrisVitalsFace.qml', 'components/qmldir']:
         stock = subprocess.check_output(['/usr/bin/git', 'show', 'edfd44bcd7a6761308c28aaae3155e9fa5177c11:families/iris/'+name], cwd=repo)
         dest = home/'stock'/name
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -128,6 +130,11 @@ rm -f "$HOME/pending"
         name = f.relative_to(home/'stock')
         assert (plugin/name).read_bytes() == (repo/'families/iris'/name).read_bytes()
     check_sensors(True)
+    for name in ('components/IrisAgentMonitor.qml', 'components/IrisAgentSpark.qml',
+             'components/IrisAgentPanel.qml', 'components/iris_agents.py',
+             'components/IrisAgentsGlyph.qml', 'components/agent-claude.svg',
+             'components/agent-codex.svg', 'components/agent-opencode.svg') + ("components/qmldir",):
+        assert (plugin/name).read_bytes() == (repo/'families/iris'/name).read_bytes()
     print('PASS Hub upgrade / all patches reapplied')
     shutil.copytree(home/'stock', plugin, dirs_exist_ok=True)
     run()
@@ -146,6 +153,19 @@ rm -f "$HOME/pending"
         assert (home/'ipc').read_text()[len(before_reload):].count('ipc call dev reload') == 1
         assert len((home/'installations').read_text().splitlines()) == 2
     print('PASS independent workspace widget install and replacement without engine setup')
+    traffic = home/'.config/inir/widgets/net-traffic/Traffic.qml'
+    traffic.parent.mkdir()
+    network = subprocess.check_output(['/usr/bin/git', 'show',
+        'edfd44bcd7a6761308c28aaae3155e9fa5177c11:widgets/net-traffic/Traffic.qml'], cwd=repo)
+    for _ in range(2):
+        traffic.write_bytes(network)
+        before_reload = (home/'ipc').read_text()
+        run()
+        assert traffic.read_bytes() == (repo/'widgets/net-traffic/Traffic.qml').read_bytes()
+        assert widget.read_bytes() == (repo/'widgets/workspaces/WorkspaceLanes.qml').read_bytes()
+        assert (home/'ipc').read_text()[len(before_reload):].count('ipc call dev reload') == 1
+        assert len((home/'installations').read_text().splitlines()) == 2
+    print('PASS independent network replacement and reload without engine setup')
     # An unrelated review must not strand the official iRiS files without their local patches.
     (home/'held').touch()
     shutil.copytree(home/'stock', plugin, dirs_exist_ok=True)

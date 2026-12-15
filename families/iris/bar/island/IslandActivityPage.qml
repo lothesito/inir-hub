@@ -257,6 +257,7 @@ ColumnLayout {
             spacing: Math.round(2 * page.d)
             IrisText {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: use.what
                 font.pixelSize: IrisStyle.typeBody
                 font.weight: IrisStyle.weight(Font.Medium)
@@ -264,6 +265,7 @@ ColumnLayout {
             }
             IrisText {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: use.who.length > 0 ? use.who : Translation.tr("An app")
                 role: IrisText.Meta
                 elide: Text.ElideRight
@@ -433,16 +435,43 @@ ColumnLayout {
         }
         IrisLabel { text: Translation.tr("In use") }
 
+        // Keep separate streams separate, even when two browser tabs have the same name.
+        Repeater {
+            model: ScriptModel { values: page.island.micTile ? page.island.micStreams : [] }
+            Use {
+                id: mic
+                required property var modelData
+                readonly property var stream: mic.modelData
+                readonly property bool controllable: !!mic.stream?.ready && !!mic.stream?.audio
+                    && Audio.inputAppNodes.includes(mic.stream)
+                readonly property bool muted: mic.controllable && mic.stream.audio.muted
+                readonly property string app: Privacy.nameOf(mic.stream) || Translation.tr("An app")
+                active: page.island.micTile && !!mic.stream
+                tint: IrisStyle.identity.orange
+                what: mic.app + (mic.stream && page.island.micStreams.some(other =>
+                    other !== mic.stream && Privacy.nameOf(other) === mic.app) ? " · " + mic.stream.id : "")
+                who: Translation.tr("Microphone") + " · " + (mic.muted ? Translation.tr("Muted") : Translation.tr("Connected"))
+                IrisButton {
+                    visible: mic.controllable
+                    text: mic.muted ? Translation.tr("Unmute") : Translation.tr("Mute")
+                    selected: mic.muted
+                    Accessible.name: text + " · " + mic.what
+                    onClicked: {
+                        // A device may disappear between press and release. Never switch the default source.
+                        const stream = mic.stream
+                        if (mic.controllable && page.island.micStreams.includes(stream)
+                                && stream.isStream && !stream.isSink && stream.audio)
+                            stream.audio.muted = !stream.audio.muted
+                    }
+                }
+            }
+        }
+        // A simulated notification or an unknown source must never expose a global mute action.
         Use {
-            active: page.island.micTile
+            active: page.island.micTile && !page.island.micStreams.length
             tint: IrisStyle.identity.orange
             what: Translation.tr("Microphone")
             who: Privacy.micApps.join(", ")
-            IrisButton {
-                text: Audio.micMuted ? Translation.tr("Unmute") : Translation.tr("Mute")
-                selected: Audio.micMuted
-                onClicked: Audio.toggleMicMute()
-            }
         }
         Use {
             active: page.island.cameraTile

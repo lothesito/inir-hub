@@ -55,12 +55,14 @@ Window {
             switch (step++) {
             case 0:
                 root.writes = 0
-                vitalsFace.load = 0.105
+                vitalsFace.load += 0.75 / root.gauge.arcPixels
+                root.check(root.gauge.progress === vitalsFace.load, "subpixel change started a sweep")
                 break
             case 1:
                 root.check(root.writes === 1, "animated tiny change")
                 root.writes = 0
                 vitalsFace.load = 0.88
+                root.check(root.gauge.progress !== vitalsFace.load, "missing sweep")
                 break
             case 2:
                 root.check(root.writes > 1, "lost motion on larger change")
@@ -69,6 +71,8 @@ Window {
                 break
             case 3:
                 root.check(vitalsFace.load === 0.49, "retarget")
+                vitalsFace.load -= 0.85 / root.gauge.arcPixels
+                root.check(root.gauge.progress === vitalsFace.load, "falling subpixel reading")
                 vitalsFace.visible = false
                 vitalsFace.load = 0.75
                 root.check(root.gauge.progress === 0.75, "hidden dial")

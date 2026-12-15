@@ -1,20 +1,25 @@
 diff --git a/families/iris/components/IrisBubbleFace.qml b/families/iris/components/IrisBubbleFace.qml
-index c1db1b8..c1c0a15 100644
+index c1db1b8..5c0c822 100644
 --- a/families/iris/components/IrisBubbleFace.qml
 +++ b/families/iris/components/IrisBubbleFace.qml
-@@ -848,8 +848,15 @@ Item {
+@@ -848,8 +848,20 @@ Item {
                          anchors.horizontalCenter: parent.horizontalCenter
                          implicitWidth: Math.round((root.compactCell ? 15 : 18) * root.d)
                          tint: vitalsFace.state
 -                        progress: vitalsFace.load
 -                        Behavior on progress { enabled: vitalsFace.visible; NumberAnimation { duration: IrisStyle.duration(220); easing.type: IrisStyle.feedbackEasing } }
-+                        // Keep the easing, but only rebuild the arc after 0.4 screen pixels of
-+                        // travel. Always paint the exact reading at the end of the transition.
++                        id: cpuDial
++                        // Don't start the frame clock for a subpixel change. On longer
++                        // sweeps, redraw once per pixel of travel and at the exact end.
++                        readonly property real arcPixels: radius * 4 * Math.PI / 3 * Screen.devicePixelRatio
 +                        property real animatedLoad: vitalsFace.load
-+                        Behavior on animatedLoad { enabled: vitalsFace.visible; NumberAnimation { duration: IrisStyle.duration(220); easing.type: IrisStyle.feedbackEasing } }
++                        Behavior on animatedLoad {
++                            id: loadMotion
++                            enabled: vitalsFace.visible && Math.abs(loadMotion.targetValue - cpuDial.progress) * cpuDial.arcPixels >= 1
++                            NumberAnimation { duration: IrisStyle.duration(220); easing.type: IrisStyle.feedbackEasing }
++                        }
 +                        onAnimatedLoadChanged: {
-+                            const travel = Math.abs(animatedLoad - progress) * radius * 4 * Math.PI / 3
-+                            if (animatedLoad === vitalsFace.load || travel * Screen.devicePixelRatio >= 0.4)
++                            if (animatedLoad === vitalsFace.load || Math.abs(animatedLoad - progress) * arcPixels >= 1)
 +                                progress = animatedLoad
 +                        }
                      }

@@ -4,6 +4,21 @@ import Quickshell.Io
 // iRiS's part of the shell config (`iris.*` in config.json): Config holds it in its `iris` slot once this plugin is
 // installed (plugin.json `configKey`). Defaults also live in defaults/config.json and settings/IrisOptions.qml.
 JsonObject {
+    property JsonObject vitals: JsonObject {
+        property bool agentCard: true
+        property bool agentIsland: true
+        property bool agentDesktop: false
+        property bool device: true
+        property bool processor: true
+        property bool ram: true
+        property bool ssd: true
+        property bool ssdDetail: false
+        property bool fans: true
+        property bool wifi: false
+        property bool memoryUsage: true
+        property bool diskUsage: true
+        property bool graphicsUsage: true
+    }
     property JsonObject sidebars: JsonObject {
         property JsonObject left: JsonObject {
             property bool enable: true

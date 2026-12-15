@@ -1,0 +1,41 @@
+diff --git a/families/iris/widgets/IrisVitalsFace.qml b/families/iris/widgets/IrisVitalsFace.qml
+index 5519b55..a6d4a1f 100644
+--- a/families/iris/widgets/IrisVitalsFace.qml
++++ b/families/iris/widgets/IrisVitalsFace.qml
+@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
+ import QtQuick
+ import QtQuick.Layouts
+ import QtQuick.Shapes
++import qs
+ import qs.services
+ import qs.modules.common.functions
+ import qs.modules.iris.style
+@@ -75,6 +76,12 @@ IrisWidgetFace {
+         }
+         return floor >= 0 ? path + ` L ${points[n - 1].x} ${floor} Z` : path
+     }
++    // Only pause the decorative curve. Values, warning colours and the shared
++    // sensor history must continue to follow the host widget.
++    readonly property bool showTrends: root.widget.motionActive !== false || GlobalStates.widgetEditMode
++        || GlobalStates.overviewOpen || NiriService.inOverview || trendHover.hovered
++    HoverHandler { id: trendHover; enabled: root.widget.motionActive === false }
++
+     function history(key: string): var {
+         const values = key === "cpu" ? ResourceUsage.cpuUsageHistory
+             : key === "mem" ? ResourceUsage.memoryUsageHistory
+@@ -96,7 +103,14 @@ IrisWidgetFace {
+         id: trace
+         required property string key
+         property real stroke: root.dp(2)
+-        readonly property var samples: root.history(trace.key).map(value => Math.max(0, Math.min(1, Number(value) || 0)))
++        function series(): var {
++            return root.history(trace.key).map(value => Math.max(0, Math.min(1, Number(value) || 0)))
++        }
++        property var samples: []
++        readonly property var incoming: root.showTrends ? trace.series() : null
++        onIncomingChanged: if (incoming !== null) samples = incoming
++        // A widget born under a window can still show a sliver at the edge.
++        Component.onCompleted: if (!root.showTrends) trace.samples = trace.series()
+         readonly property real low: Math.min(...trace.samples)
+         readonly property real high: Math.max(...trace.samples)
+         readonly property real span: Math.max(0.10, trace.high - trace.low)

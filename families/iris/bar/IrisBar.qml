@@ -83,7 +83,8 @@ Scope {
         /// Expand the island on a page: `media`, `activity`, `desktop`, `tray` or `tools`, or step through its
         /// navigation with `next` / `prev` (the same path as scrolling over the navigation row)
         function page(name: string): void {
-            if (!["media", "activity", "desktop", "shelf", "weather", "calendar", "vitals", "tray", "tools", "next", "prev"].includes(name)) return
+            if (name === "agents" && !(Config.options?.iris?.vitals?.agentIsland ?? true)) return
+            if (!["media", "activity", "desktop", "shelf", "weather", "calendar", "vitals", "agents", "tray", "tools", "next", "prev"].includes(name)) return
             GlobalStates.barOpen = true
             root.islandRequested(true, name)
         }
@@ -92,7 +93,8 @@ Scope {
         /// Mod+S { spawn "inir" "iris" "togglePage" "desktop"; }
         /// ```
         function togglePage(name: string): string {
-            if (!["media", "activity", "desktop", "shelf", "weather", "calendar", "vitals", "tray", "tools"].includes(name)) return "no such page"
+            if (name === "agents" && !(Config.options?.iris?.vitals?.agentIsland ?? true)) return "disabled"
+            if (!["media", "activity", "desktop", "shelf", "weather", "calendar", "vitals", "agents", "tray", "tools"].includes(name)) return "no such page"
             GlobalStates.barOpen = true
             root.islandRequested(true, name + ":toggle")
             return name

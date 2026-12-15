@@ -1,0 +1,17 @@
+diff --git a/families/iris/components/IrisBubbleFace.qml b/families/iris/components/IrisBubbleFace.qml
+index c1c0a15..1b30f9d 100644
+--- a/families/iris/components/IrisBubbleFace.qml
++++ b/families/iris/components/IrisBubbleFace.qml
+@@ -972,7 +972,11 @@ Item {
+                                 implicitSize: Math.round(shellUpdateFace.width - (10 + 4 * root.absorb) * root.d)
+                                 color: root.highlight
+                             }
+-                            FrameAnimation {
++                            // The orbit takes nine seconds. Sample the same wall-clock position
++                            // without forcing a frame at the display rate for this small mark.
++                            Timer {
++                                interval: 32
++                                repeat: true
+                                 running: markHost.drawing && shellUpdateFace.moving
+                                 onTriggered: markHost.place()
+                                 onRunningChanged: if (running) markHost.place()

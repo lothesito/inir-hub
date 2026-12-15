@@ -1830,6 +1830,11 @@ QtObject {
     readonly property var languageChoices: [{ label: "System", value: "auto" }].concat(Translation.allAvailableLanguages.map(code => ({ label: Translation.languageDisplayName(code), value: code })))
     // Shared iNiR keys an iRiS surface acts on, so they are set where iRiS shows them. Material and
     // Waffle read the same keys; nothing here is copied.
+    function vitalOption(key: string, english: string, spanish: string, initial: bool, terms: string): var {
+        return { section: "sources", group: "Vitals", kind: "switch", path: "iris.vitals." + key,
+            label: Translation.languageCode.toLowerCase().startsWith("es") ? spanish : english,
+            fallback: initial, keywords: ["vitals", "signos", "sensores", key].concat(terms.split(" ")) }
+    }
     readonly property var shared: [
         // Ported from More Settings › Services (2026-10-11): what an iRiS surface really reads, said where it shows.
         { section: "battery", group: "Warnings", label: "Charged notice", description: "Says when the battery reaches this level, so you can unplug.", path: "battery.full", kind: "choice", fallback: 101, choices: [{label:"Never",value:101},{label:"80%",value:80},{label:"90%",value:90},{label:"Full",value:100}], keywords: ["full", "charged", "unplug", "battery"] },
@@ -1849,6 +1854,19 @@ QtObject {
         { section: "sources", group: "New iNiR", label: "Update in a terminal", description: "Opens a terminal for the update, so you can watch it run.", path: "shellUpdates.openTerminalOnUpdate", visibleWhen: "shellUpdates.enabled", kind: "switch", fallback: true, keywords: ["update", "terminal"] },
         { section: "sources", group: "System readings", label: "Read every", description: "How often CPU, memory and temperatures refresh.", path: "resources.updateInterval", kind: "range", fallback: 3000, min: 500, max: 10000, step: 250, unit: " ms", keywords: ["cpu", "memory", "ram", "vitals", "resources", "polling"] },
         { section: "sources", group: "System readings", label: "Read the GPU", description: "Adds the graphics card to what Vitals shows.", path: "resources.monitorGpu", kind: "switch", fallback: true, keywords: ["gpu", "graphics", "vitals"] },
+        root.vitalOption("agentCard", "Agents in Vitals", "Agentes en Signos vitales", true, "agents agentes claude t3"),
+        root.vitalOption("agentIsland", "Agents in the Island", "Agentes en la isla", true, "agents agentes isla island"),
+        root.vitalOption("agentDesktop", "Follow an agent in the desktop monitor", "Seguir un agente en el monitor del escritorio", false, "agents agentes escritorio desktop"),
+        root.vitalOption("device", "Device model", "Modelo del equipo", true, "device laptop equipo modelo"),
+        root.vitalOption("processor", "CPU and GPU temperatures", "Temperaturas de CPU y GPU", true, "temperature processor graphics temperatura gpu cpu"),
+        root.vitalOption("ram", "RAM temperature by module", "Temperatura por módulo de RAM", true, "temperature memory memoria temperatura DDR5 DIMM"),
+        root.vitalOption("ssd", "NVMe drive temperatures", "Temperatura de cada SSD NVMe", true, "storage disk composite disco temperatura"),
+        root.vitalOption("ssdDetail", "Internal SSD sensors (S1 and S2)", "Sensores internos del SSD (S1 y S2)", false, "sensor nvme SSD interno"),
+        root.vitalOption("fans", "Fan speed (RPM)", "Velocidad de los ventiladores (RPM)", true, "fans cooler fan rpm ventilador MSI"),
+        root.vitalOption("wifi", "Wi-Fi temperature", "Temperatura del Wi-Fi", false, "wifi wireless temperature temperatura red"),
+        root.vitalOption("memoryUsage", "Memory usage", "Uso de memoria", true, "RAM uso memory"),
+        root.vitalOption("diskUsage", "Disk space", "Espacio en disco", true, "disk storage libre"),
+        root.vitalOption("graphicsUsage", "GPU usage or swap", "Uso de GPU o memoria de intercambio", true, "GPU uso swap graphics"),
         { section: "general", group: "Language & time", label: "Clock", description: "The Island, the lock screen and every clock in iRiS.", path: "time.format", kind: "choice", fallback: "hh:mm", choices: [{label:"24-hour",value:"hh:mm"},{label:"12-hour",value:"h:mm ap"},{label:"12-hour AM/PM",value:"h:mm AP"}], keywords: ["time", "hour", "24", "12", "am", "pm", "hora"] },
         { section: "general", group: "Language & time", label: "Exact seconds", description: "Clocks that show seconds tick on the second.", path: "time.secondPrecision", kind: "switch", tune: true, fallback: false },
         { section: "general", group: "Language & time", label: "Language", description: "Every label in the shell.", path: "language.ui", kind: "choice", fallback: "auto",

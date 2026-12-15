@@ -2061,7 +2061,7 @@ Item {
                     onKindChanged: cardScroller.contentY = 0
                     bodyRadius: card.radius
                     bodyInset: root.cardPad
-                    kind: root.cardKind
+                    kind: root.cardKind === "vitals" && !root.cardPresent ? "" : root.cardKind
                     screenName: root.screenName
                     contentActive: root.cardPresent
                     onNavigate: root.closeCard()

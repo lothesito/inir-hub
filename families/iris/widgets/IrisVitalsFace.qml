@@ -3,7 +3,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Shapes
+import qs
 import qs.services
+import qs.modules.common
+import qs.modules.iris.components
+import qs.modules.iris.state
 import qs.modules.common.functions
 import qs.modules.iris.style
 
@@ -11,7 +15,45 @@ IrisWidgetFace {
     id: root
     // A Design may print its own vitals (AIRISU's chart recorder).
     readonly property bool barsStyle: String(root.widget.familyOption("face", "trend")) === "bars"
-    designFace: root.barsStyle ? "" : IrisDesign.skin("widgetVitals")
+    readonly property bool following: Config.options?.iris?.vitals?.agentDesktop ?? false
+    designFace: root.following || root.barsStyle ? "" : IrisDesign.skin("widgetVitals")
+
+    HoverHandler { id: faceHover }
+    IrisIconButton {
+        objectName: "agentFollow"
+        z: 2
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: -Math.round(root.padding * .55)
+        visible: !root.following && (faceHover.hovered || hovered) && !GlobalStates.widgetEditMode
+        materialIcon: ""
+        IrisAgentsGlyph {
+            anchors.centerIn: parent
+            implicitWidth: Math.round(19 * IrisStyle.density)
+            ink: IrisStyle.text
+        }
+        tooltip: Translation.languageCode.toLowerCase().startsWith("es") ? "Seguir un agente" : "Follow an agent"
+        quiet: false
+        onClicked: Config.setNestedValue("iris.vitals.agentDesktop", true)
+    }
+    Loader {
+        anchors.fill: parent
+        active: root.following
+        sourceComponent: IrisAgentPanel {
+            desktop: true
+            d: root.k
+            ink: root.ink
+            muted: root.inkSecondary
+            tint: root.accent
+            active: root.live && root.showTrends
+            onBack: Config.setNestedValue("iris.vitals.agentDesktop", false)
+            onExpandAgent: key => {
+                if (!(Config.options?.iris?.vitals?.agentIsland ?? true)) return
+                IrisAgentMonitor.request = key
+                IrisState.islandPageRequest = "agents"
+            }
+        }
+    }
 
     readonly property var resources: Array.from(root.widget._resourceModel ?? [])
     readonly property var loads: root.resources.filter(entry => ["cpu", "mem", "gpu"].includes(entry.key))
@@ -75,6 +117,12 @@ IrisWidgetFace {
         }
         return floor >= 0 ? path + ` L ${points[n - 1].x} ${floor} Z` : path
     }
+    // Only pause the decorative curve. Values, warning colours and the shared
+    // sensor history must continue to follow the host widget.
+    readonly property bool showTrends: root.widget.motionActive !== false || GlobalStates.widgetEditMode
+        || GlobalStates.overviewOpen || NiriService.inOverview || trendHover.hovered
+    HoverHandler { id: trendHover; enabled: root.widget.motionActive === false }
+
     function history(key: string): var {
         const values = key === "cpu" ? ResourceUsage.cpuUsageHistory
             : key === "mem" ? ResourceUsage.memoryUsageHistory
@@ -96,7 +144,14 @@ IrisWidgetFace {
         id: trace
         required property string key
         property real stroke: root.dp(2)
-        readonly property var samples: root.history(trace.key).map(value => Math.max(0, Math.min(1, Number(value) || 0)))
+        function series(): var {
+            return root.history(trace.key).map(value => Math.max(0, Math.min(1, Number(value) || 0)))
+        }
+        property var samples: []
+        readonly property var incoming: root.showTrends ? trace.series() : null
+        onIncomingChanged: if (incoming !== null) samples = incoming
+        // A widget born under a window can still show a sliver at the edge.
+        Component.onCompleted: if (!root.showTrends) trace.samples = trace.series()
         readonly property real low: Math.min(...trace.samples)
         readonly property real high: Math.max(...trace.samples)
         readonly property real span: Math.max(0.10, trace.high - trace.low)
@@ -219,7 +274,7 @@ IrisWidgetFace {
 
     FaceText {
         face: root
-        visible: root.resources.length === 0
+        visible: !root.following && root.resources.length === 0
         anchors.centerIn: parent
         text: Translation.tr("Choose what to watch")
         color: root.inkTertiary
@@ -229,7 +284,7 @@ IrisWidgetFace {
     // Small: the lead reading over its trend, the next one beside its name at the foot.
     Loader {
         anchors.fill: parent
-        active: root.small && root.leadEntry !== null && !root.barsStyle
+        active: !root.following && root.small && root.leadEntry !== null && !root.barsStyle
         sourceComponent: ColumnLayout {
             spacing: root.dp(2)
             FaceHeader {
@@ -264,7 +319,7 @@ IrisWidgetFace {
     // rest, each load with its own trend.
     Loader {
         anchors.fill: parent
-        active: root.barsStyle && root.leadEntry !== null
+        active: !root.following && root.barsStyle && root.leadEntry !== null
         sourceComponent: Component { BarsView {} }
     }
 
@@ -378,7 +433,7 @@ IrisWidgetFace {
 
     Loader {
         anchors.fill: parent
-        active: !root.small && root.leadEntry !== null && !root.barsStyle
+        active: !root.following && !root.small && root.leadEntry !== null && !root.barsStyle
         sourceComponent: GridLayout {
             columns: root.medium ? 2 : 1
             columnSpacing: root.dp(18)
