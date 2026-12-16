@@ -1,10 +1,14 @@
 """Exercise the patched iNiR services using a temporary shell, synthetic inputs."""
 
+import json
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess as sp
 import sys
 import tempfile
+import time
 
 
 H = Path.home()
@@ -207,5 +211,110 @@ def run(source):
         assert len((d / 'scans').read_text().splitlines()) >= 4
 
 
+def camera_events(source, broken=False):
+    """Observe real opens on private files. Only the test process can be a camera holder."""
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        setup(d, source)
+        e = env(d)
+        a, b = d / 'video0', d / 'video1'
+        a.touch()
+        create(d / 'shell.qml', """import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.services
+import qs.modules.common
+ShellRoot {
+    Component.onCompleted: console.log("initial", Privacy.hasCamera)
+    IpcHandler {
+        target: "fixture"
+        function hotplug(): void { DeviceEvents.videoDevicesChanged() }
+        function disable(): void { Config.ready = false }
+        function done(): void { Qt.quit() }
+    }
+    Timer { running: true; interval: 20000; onTriggered: Qt.exit(1) }
+}""")
+        create(d / 'scripts/lib/accel-run', f"""#!/bin/sh
+echo scan >> "$HOME/scans"
+apps=
+for fd in /proc/{os.getpid()}/fd/*; do
+    if test "$fd" -ef "$HOME/video0"; then apps="$apps,\\"a\\""; fi
+    if test "$fd" -ef "$HOME/video1"; then apps="$apps,\\"b\\""; fi
+done
+printf '{{"hasCamera":true,"apps":[%s]}}\\n' "${{apps#,}}"
+""")
+        if broken:
+            # A monitor that dies after its acknowledgement must restore polling.
+            create(d / 'bin/inotifywait', """#!/bin/sh
+echo 'Watches established.' >&2
+sleep 0.4
+exit 1
+""")
+        cmd = [runtime / 'bin/qs', '--no-color', '-p', d / 'shell.qml']
+
+        def call(target, method):
+            return sp.check_output([*cmd, 'ipc', 'call', target, method], env=e, timeout=2, text=True)
+
+        def scans():
+            return len((d / 'scans').read_text().splitlines()) if (d / 'scans').exists() else 0
+
+        def wait_for(check, limit=2):
+            deadline = time.monotonic() + limit
+            while not check():
+                assert time.monotonic() < deadline, (check, scans(), log.read_text())
+                time.sleep(0.05)
+
+        def expect(*apps):
+            wait_for(lambda: set(json.loads(call('privacy', 'status'))['camera']) == set(apps))
+
+        log = d / 'session.log'
+        with log.open('w') as out, sp.Popen(cmd, env=e, stdout=out, stderr=sp.STDOUT) as p:
+            try:
+                wait_for(lambda: scans() >= 2)
+                if broken:
+                    time.sleep(0.6)
+                    n = scans()
+                    assert n == 2, 'failed monitor repeatedly relaunched'
+                    with a.open():
+                        wait_for(lambda: scans() > n, 6.5)
+                        expect('a')
+                else:
+                    n = scans()
+                    time.sleep(5.4)
+                    assert scans() == n, 'unexpected idle scan'
+                    with a.open():
+                        expect('a')
+                        b.touch()
+                        call('fixture', 'hotplug')
+                        wait_for(lambda: scans() >= n + 3)
+                        with b.open():
+                            expect('a', 'b')
+                        expect('a')
+                    expect()
+                    n = scans()
+                    for _ in range(12):
+                        with a.open():
+                            pass
+                    time.sleep(0.8)
+                    assert scans() == n + 1, 'burst should trigger a single scan'
+                    with b.open():
+                        expect('b')
+                        call('fixture', 'disable')
+                        expect()
+                    time.sleep(0.4)
+                    assert scans() == n + 2, 'stopped monitor still scanning'
+            finally:
+                if p.poll() is None:
+                    call('fixture', 'done')
+                code = p.wait(timeout=3)
+                assert code == 0, log.read_text()
+        assert not re.search('Error|binding loop|Unable to assign', log.read_text(), re.I), log.read_text()
+        print('PASS camera', 'monitor failure' if broken else 'idle, hotplug, holders, burst, disable')
+
+
 if __name__ == '__main__':
-    run(Path(sys.argv[1]) if len(sys.argv) > 1 else root)
+    source = Path(sys.argv[1]) if len(sys.argv) > 1 else root
+    run(source)
+    camera_events(source, broken=True)
+    if shutil.which('inotifywait', path='/usr/bin'):
+        camera_events(source)
